@@ -20,6 +20,13 @@ import {
 } from 'recharts'
 import { PageHeader } from '../components/layout'
 import {
+  CHART_AXIS_TICK,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../lib/theme'
+import {
   Badge,
   Button,
   Card,
@@ -40,6 +47,7 @@ import {
   downloadReportExport,
   getReportsCatalog,
   postReportPreview,
+  toUserErrorMessage,
 } from '../services/apiClient'
 import type {
   ReportCatalogItem,
@@ -76,6 +84,7 @@ export function ReportsPage() {
   const [selectedContractor, setSelectedContractor] = useState('')
   const [weatherDays, setWeatherDays] = useState('7')
   const [thresholdMm, setThresholdMm] = useState('5')
+  const [thresholdError, setThresholdError] = useState<string | null>(null)
   const [maxRows, setMaxRows] = useState('50')
 
   const [previewState, setPreviewState] = useState<{
@@ -91,27 +100,27 @@ export function ReportsPage() {
   }>({ busy: null, successMessage: null, errorMessage: null })
 
   useEffect(() => {
-    let cancelled = false
-    getReportsCatalog()
+    const controller = new AbortController()
+    getReportsCatalog({ signal: controller.signal, forceRefresh: catalogNonce > 0 })
       .then((data) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setCatalogState({ status: 'ready', data, error: null })
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setCatalogState({
             status: 'error',
             data: null,
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Unable to load reports catalog from FastAPI.',
+            error: toUserErrorMessage(
+              err,
+              'Unable to load available reports. Please try again.',
+            ),
           })
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [catalogNonce])
 
@@ -121,13 +130,23 @@ export function ReportsPage() {
     )
   }, [catalogState.data, selectedReportType])
 
-  function buildRequestPayload(): ReportGenerationPayload {
-    const threshold = Number(thresholdMm)
+  function validateThreshold(): number | null {
+    if (selectedReportType !== 'weather_risk') return 5.0
+    const parsed = Number(thresholdMm.trim())
+    if (!thresholdMm.trim() || !Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
+      setThresholdError('Enter a valid rainfall threshold from 0 to 500 mm.')
+      return null
+    }
+    setThresholdError(null)
+    return parsed
+  }
+
+  function buildRequestPayload(validatedThreshold: number): ReportGenerationPayload {
     return {
       report_type: selectedReportType,
       project_id: selectedProjectId,
       days: Number(weatherDays),
-      threshold_mm: Number.isFinite(threshold) && threshold >= 0 ? threshold : 5.0,
+      threshold_mm: validatedThreshold,
       task_type: selectedTaskType || null,
       contractor: selectedContractor || null,
       max_rows: Number(maxRows),
@@ -141,22 +160,24 @@ export function ReportsPage() {
         data: null,
         error:
           selectedCatalogItem.unavailable_reason ??
-          'Selected report is not supported by current backend storage.',
+          'Selected report is currently unavailable.',
       })
       return
     }
+    const validThreshold = validateThreshold()
+    if (validThreshold === null) return
 
     setExportStatus((prev) => ({ ...prev, successMessage: null, errorMessage: null }))
     setPreviewState({ status: 'loading', data: null, error: null })
 
     try {
-      const response = await postReportPreview(buildRequestPayload())
+      const response = await postReportPreview(buildRequestPayload(validThreshold))
       setPreviewState({ status: 'ready', data: response, error: null })
     } catch (err) {
       setPreviewState({
         status: 'error',
         data: null,
-        error: err instanceof Error ? err.message : 'Failed to generate report preview.',
+        error: toUserErrorMessage(err, 'Unable to generate report preview. Please retry.'),
       })
     }
   }
@@ -172,10 +193,12 @@ export function ReportsPage() {
       })
       return
     }
+    const validThreshold = validateThreshold()
+    if (validThreshold === null) return
 
     setExportStatus({ busy: format, successMessage: null, errorMessage: null })
     try {
-      const result = await downloadReportExport(format, buildRequestPayload())
+      const result = await downloadReportExport(format, buildRequestPayload(validThreshold))
       setExportStatus({
         busy: null,
         successMessage: `Downloaded ${result.filename} (${(result.sizeBytes / 1024).toFixed(1)} KB).`,
@@ -185,8 +208,10 @@ export function ReportsPage() {
       setExportStatus({
         busy: null,
         successMessage: null,
-        errorMessage:
-          err instanceof Error ? err.message : `Failed to download ${format.toUpperCase()} report.`,
+        errorMessage: toUserErrorMessage(
+          err,
+          `Unable to export ${format.toUpperCase()} report. Please try again.`,
+        ),
       })
     }
   }
@@ -269,16 +294,16 @@ export function ReportsPage() {
 
       {catalogState.status === 'loading' && (
         <Card>
-          <LoadingIndicator label="Loading available report types from FastAPI..." />
+          <LoadingIndicator label="Loading available report types..." />
         </Card>
       )}
 
       {catalogState.status === 'error' && (
         <ErrorState
-          title="Reports Backend Unavailable"
+          title="Reports Service Unavailable"
           message={
             catalogState.error ??
-            'Start FastAPI (`python -m uvicorn backend.api.api:app --reload`) to generate PDF and CSV reports.'
+            'Report generation is temporarily unavailable. Please retry in a moment.'
           }
           action={
             <Button size="sm" variant="primary" onClick={() => setCatalogNonce((n) => n + 1)}>
@@ -383,23 +408,23 @@ export function ReportsPage() {
                 {(selectedReportType === 'construction_progress' ||
                   selectedReportType === 'project_analytics' ||
                   selectedReportType === 'ml_prediction') && (
-                  <Select
-                    label="Contractor Filter"
-                    options={contractorOptions}
-                    value={selectedContractor}
-                    onChange={(e) => setSelectedContractor(e.target.value)}
-                  />
-                )}
+                    <Select
+                      label="Contractor Filter"
+                      options={contractorOptions}
+                      value={selectedContractor}
+                      onChange={(e) => setSelectedContractor(e.target.value)}
+                    />
+                  )}
 
                 {(selectedReportType === 'construction_progress' ||
                   selectedReportType === 'project_analytics') && (
-                  <Select
-                    label="Construction Stage"
-                    options={taskTypeOptions}
-                    value={selectedTaskType}
-                    onChange={(e) => setSelectedTaskType(e.target.value)}
-                  />
-                )}
+                    <Select
+                      label="Construction Stage"
+                      options={taskTypeOptions}
+                      value={selectedTaskType}
+                      onChange={(e) => setSelectedTaskType(e.target.value)}
+                    />
+                  )}
 
                 {selectedReportType === 'construction_progress' && (
                   <Select
@@ -426,7 +451,11 @@ export function ReportsPage() {
                       max={500}
                       step="0.5"
                       value={thresholdMm}
-                      onChange={(e) => setThresholdMm(e.target.value)}
+                      error={thresholdError ?? undefined}
+                      onChange={(e) => {
+                        setThresholdMm(e.target.value)
+                        if (thresholdError) setThresholdError(null)
+                      }}
                     />
                   </>
                 )}
@@ -518,7 +547,7 @@ export function ReportsPage() {
               )}
 
               {previewState.status === 'loading' && (
-                <LoadingIndicator label="Building report preview from FastAPI..." />
+                <LoadingIndicator label="Building report preview..." />
               )}
 
               {previewState.status === 'error' && (
@@ -547,7 +576,7 @@ export function ReportsPage() {
                     {previewState.data.metrics.map((m) => (
                       <div
                         key={m.label}
-                        className="rounded-sm border border-border-neutral bg-surface p-3"
+                        className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm"
                       >
                         <p className="bx-label">{m.label}</p>
                         <p className="mt-1 text-base font-semibold text-editorial-blue bx-tabular">
@@ -559,7 +588,7 @@ export function ReportsPage() {
 
                   {/* Preview Chart (Recharts matching PDF vector bar chart) */}
                   {previewState.data.chart && previewChartRows.length > 0 && (
-                    <div className="rounded-sm border border-border-neutral bg-surface p-3.5 sm:p-4">
+                    <div className="rounded-[12px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3.5 backdrop-blur-sm sm:p-4">
                       <p className="bx-label mb-3">{previewState.data.chart.title}</p>
                       <div className="h-[220px] w-full min-w-0 sm:h-[235px]">
                         <ResponsiveContainer width="100%" height="100%">
@@ -567,29 +596,26 @@ export function ReportsPage() {
                             data={previewChartRows}
                             margin={{ top: 8, right: 10, left: -16, bottom: 4 }}
                           >
-                            <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" vertical={false} />
+                            <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
                             <XAxis
                               dataKey="name"
                               minTickGap={14}
                               tickFormatter={(val) => String(val).slice(0, 10)}
-                              tick={{ fill: '#292D32', fontSize: 11 }}
+                              tick={CHART_AXIS_TICK}
                             />
-                            <YAxis tick={{ fill: '#292D32', fontSize: 11 }} />
+                            <YAxis tick={CHART_AXIS_TICK} />
                             <Tooltip
-                              contentStyle={{
-                                backgroundColor: '#FFFFFF',
-                                borderColor: '#DED7CB',
-                                borderRadius: '4px',
-                                fontSize: '12px',
-                              }}
+                              contentStyle={CHART_TOOLTIP_STYLE}
+                              itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                              labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                             />
-                            <Legend wrapperStyle={{ fontSize: '12px' }} />
+                            <Legend wrapperStyle={{ fontSize: '12px', color: '#242424' }} />
                             {previewState.data.chart.series.map((s, idx) => (
                               <Bar
                                 key={s.name}
                                 dataKey={s.name}
-                                fill={idx === 0 ? '#183153' : idx === 1 ? '#F0785F' : '#8B9B91'}
-                                radius={[2, 2, 0, 0]}
+                                fill={idx === 0 ? '#242424' : idx === 1 ? '#C0C0C0' : '#383838'}
+                                radius={[4, 4, 0, 0]}
                               />
                             ))}
                           </BarChart>

@@ -1,9 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { Eye, EyeOff, Info, Lock, Mail, User, UserPlus } from 'lucide-react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
-import { BrandLogo } from '../components/layout'
-import { Button, Card, CardContent, ErrorState, Input } from '../components/ui'
+import { Eye, EyeOff, Lock, Mail, User, UserPlus } from 'lucide-react'
+import { Navigate, useNavigate } from 'react-router-dom'
+import { AuthSplitShell } from '../components/auth/AuthSplitShell'
+import { ErrorState } from '../components/ui'
 import { useAuth } from '../context/useAuth'
+import { toUserErrorMessage } from '../services/apiClient'
+
+const INPUT_CLASS =
+  'w-full rounded-[12px] border-[1.5px] border-[#e2e8f0] bg-[#f8fafc] py-[11px] pl-[42px] pr-4 text-[14px] text-[#0f172a] outline-none transition-all placeholder:text-[#94a3b8] focus:border-[#f97316] focus:bg-white focus:shadow-[0_0_0_4px_rgba(249,115,22,0.12)]'
 
 export function RegisterPage() {
   const { status, register } = useAuth()
@@ -20,7 +24,7 @@ export function RegisterPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   if (status === 'authenticated') {
-    return <Navigate to="/" replace />
+    return <Navigate to="/overview" replace />
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -61,176 +65,203 @@ export function RegisterPage() {
         email: cleanEmail,
         password,
       })
-      navigate('/', { replace: true })
+      navigate('/overview', { replace: true })
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Account registration failed.')
+      setSubmitError(toUserErrorMessage(err, 'Account registration failed.'))
     } finally {
       setIsSubmitting(false)
     }
   }
 
   return (
-    <main className="flex min-h-screen flex-col justify-center bg-ivory px-4 py-10 text-charcoal sm:px-6">
-      <div className="mx-auto grid w-full max-w-4xl overflow-hidden rounded-sm border border-border-neutral bg-surface md:grid-cols-5">
-        <div className="flex flex-col justify-between bg-editorial-blue p-6 text-surface md:col-span-2 md:p-8">
-          <div className="space-y-6">
-            <BrandLogo />
-            <div className="space-y-2 border-t border-surface/15 pt-5">
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-coral">
-                Onboarding
-              </p>
-              <h1 className="text-xl font-semibold tracking-tight text-surface">
-                Create AI Bridge X Account
-              </h1>
-              <p className="text-xs leading-relaxed text-sand/85">
-                Self-registered accounts are created with the read-only Viewer role so dashboards
-                and exported reports stay accessible while write operations remain protected.
-              </p>
-            </div>
-          </div>
+    <AuthSplitShell>
+      <div className="mb-4">
+        <h2 className="text-[26px] font-bold tracking-tight text-[#0f172a]">Sign Up</h2>
+        <p className="mt-1 text-[13.5px] text-[#64748b]">
+          Create your AI Bridge X Viewer account...
+        </p>
+      </div>
 
-          <div className="mt-8 rounded-sm border border-surface/15 bg-surface/5 p-3.5 text-[11px] leading-relaxed text-sand/85">
-            <div className="mb-1 flex items-center gap-1.5 font-semibold text-surface">
-              <Info className="h-3.5 w-3.5 text-coral" aria-hidden="true" />
-              <span>Role Assignment Policy</span>
-            </div>
-            Project Manager or Administrator roles can only be granted by an existing Administrator
-            inside User Management.
-          </div>
+      {(validationError || submitError) && (
+        <div className="mb-3.5">
+          <ErrorState
+            compact
+            title="Registration Validation"
+            message={validationError || submitError || 'Check registration fields.'}
+          />
         </div>
+      )}
 
-        <div className="p-6 sm:p-8 md:col-span-3">
-          <div className="mb-5">
-            <h2 className="text-lg font-semibold text-editorial-blue">Register Viewer Profile</h2>
-            <p className="mt-1 text-xs text-charcoal/75">
-              Passwords are stored exclusively as salted Argon2id cryptographic hashes.
-            </p>
-          </div>
-
-          {(validationError || submitError) && (
-            <div className="mb-4">
-              <ErrorState
-                compact
-                title="Registration Validation"
-                message={validationError || submitError || 'Check registration fields.'}
-              />
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
-            <Input
-              label="Full Name"
+      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+        <div>
+          <label
+            htmlFor="reg-full-name"
+            className="mb-1 block text-[12.5px] font-medium text-[#475569]"
+          >
+            Full Name
+          </label>
+          <div className="relative">
+            <User
+              className="pointer-events-none absolute left-[14px] top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#94a3b8]"
+              aria-hidden="true"
+            />
+            <input
+              id="reg-full-name"
               name="fullName"
+              type="text"
               autoComplete="name"
               required
-              leftAddon={<User className="h-4 w-4" />}
               placeholder="e.g. Ananya Sharma"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
+              className={INPUT_CLASS}
             />
+          </div>
+        </div>
 
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <Input
-                label="Username"
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="reg-username"
+              className="mb-1 block text-[12.5px] font-medium text-[#475569]"
+            >
+              Username
+            </label>
+            <div className="relative">
+              <User
+                className="pointer-events-none absolute left-[14px] top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#94a3b8]"
+                aria-hidden="true"
+              />
+              <input
+                id="reg-username"
                 name="username"
+                type="text"
                 autoComplete="username"
                 required
-                leftAddon={<User className="h-4 w-4" />}
                 placeholder="a.sharma"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                className={INPUT_CLASS}
               />
-              <Input
-                label="Email Address"
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="reg-email"
+              className="mb-1 block text-[12.5px] font-medium text-[#475569]"
+            >
+              Email Address
+            </label>
+            <div className="relative">
+              <Mail
+                className="pointer-events-none absolute left-[14px] top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#94a3b8]"
+                aria-hidden="true"
+              />
+              <input
+                id="reg-email"
                 name="email"
                 type="email"
                 autoComplete="email"
                 required
-                leftAddon={<Mail className="h-4 w-4" />}
                 placeholder="ananya@company.org"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                className={INPUT_CLASS}
               />
             </div>
+          </div>
+        </div>
 
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="reg-password"
-                  className="text-xs font-semibold uppercase tracking-wide text-editorial-blue"
-                >
-                  Password <span className="text-coral">*</span>
-                </label>
-                <div className="relative flex items-center">
-                  <span
-                    className="pointer-events-none absolute left-3 flex items-center text-editorial-blue/70"
-                    aria-hidden="true"
-                  >
-                    <Lock className="h-4 w-4" />
-                  </span>
-                  <input
-                    id="reg-password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    required
-                    placeholder="8+ chars (letters + digits)"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="h-10 w-full rounded-sm border border-border-neutral bg-surface pl-9 pr-10 text-sm text-charcoal placeholder:text-charcoal/50 focus-visible:outline-2 focus-visible:outline-editorial-blue"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 inline-flex h-7 w-7 items-center justify-center rounded-xs text-charcoal/70 hover:bg-sand/70 hover:text-editorial-blue"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-              </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label
+              htmlFor="reg-password"
+              className="mb-1 block text-[12.5px] font-medium text-[#475569]"
+            >
+              Password
+            </label>
+            <div className="relative">
+              <Lock
+                className="pointer-events-none absolute left-[14px] top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#94a3b8]"
+                aria-hidden="true"
+              />
+              <input
+                id="reg-password"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                required
+                placeholder="8+ chars (letters + digits)"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={`${INPUT_CLASS} pr-10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-2.5 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[#64748b] transition-colors hover:bg-[#e2e8f0] hover:text-[#0f172a]"
+              >
+                {showPassword ? (
+                  <EyeOff className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <Eye className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </div>
 
-              <Input
-                label="Confirm Password"
+          <div>
+            <label
+              htmlFor="reg-confirm-password"
+              className="mb-1 block text-[12.5px] font-medium text-[#475569]"
+            >
+              Confirm Password
+            </label>
+            <div className="relative">
+              <Lock
+                className="pointer-events-none absolute left-[14px] top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#94a3b8]"
+                aria-hidden="true"
+              />
+              <input
+                id="reg-confirm-password"
                 name="confirmPassword"
                 type={showPassword ? 'text' : 'password'}
                 autoComplete="new-password"
                 required
-                leftAddon={<Lock className="h-4 w-4" />}
                 placeholder="Re-enter password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
+                className={INPUT_CLASS}
               />
             </div>
-
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              isLoading={isSubmitting}
-              leftIcon={<UserPlus className="h-4 w-4" />}
-              className="w-full"
-            >
-              {isSubmitting ? 'Creating Account...' : 'Create Account'}
-            </Button>
-          </form>
-
-          <Card variant="sand" className="mt-5">
-            <CardContent className="flex flex-wrap items-center justify-between gap-2 pt-0 text-xs">
-              <span className="text-charcoal/80">Already registered?</span>
-              <Link
-                to="/login"
-                className="font-semibold text-editorial-blue underline decoration-coral decoration-2 underline-offset-4 hover:text-editorial-blue-hover"
-              >
-                Sign In Instead
-              </Link>
-            </CardContent>
-          </Card>
+          </div>
         </div>
-      </div>
-    </main>
+
+        <p className="pt-0.5 text-[11.5px] text-[#64748b]">
+          Self-registered accounts receive Viewer access; Argon2id hashes protect all passwords.
+        </p>
+
+        <div className="flex gap-3 pt-1.5">
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="inline-flex flex-1 items-center justify-center gap-2 rounded-[12px] bg-[#f97316] py-[13px] text-[15px] font-semibold text-white shadow-[0_4px_14px_rgba(249,115,22,0.35)] transition-all hover:-translate-y-0.5 hover:bg-[#ea580c] hover:shadow-[0_6px_18px_rgba(249,115,22,0.45)] disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            <span>{isSubmitting ? 'Creating Account...' : 'Sign Up'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/login')}
+            className="inline-flex flex-1 items-center justify-center rounded-[12px] bg-[#1e293b] py-[13px] text-[15px] font-semibold text-white transition-all hover:-translate-y-0.5 hover:bg-[#0f172a]"
+          >
+            Sign In
+          </button>
+        </div>
+      </form>
+    </AuthSplitShell>
   )
 }

@@ -1,3 +1,4 @@
+import { getThemePalette } from '../../lib/theme'
 import type { BackendTaskRecord, ManagedProjectRecord } from '../../types/api'
 
 export type InfrastructureZoneId =
@@ -34,15 +35,17 @@ export interface ResolvedInfrastructureZone extends InfrastructureZoneMeta {
 }
 
 export const DESIGN_PALETTE_HEX = {
-  ivory: '#F5F0E6',
-  blue: '#183153',
-  coral: '#F0785F',
-  sand: '#E8DFD0',
-  charcoal: '#292D32',
-  sage: '#8B9B91',
+  ivory: '#F5F5F5',
+  blue: '#242424',
+  coral: '#242424',
+  deepOrange: '#383838',
+  cyan: '#383838',
+  sand: '#E8E8E8',
+  charcoal: '#242424',
+  sage: '#4A7C59',
   white: '#FFFFFF',
-  border: '#DED7CB',
-  river: '#AFC0C6',
+  border: '#C0C0C0',
+  river: '#E8E8E8',
 } as const
 
 export const INFRASTRUCTURE_ZONES: InfrastructureZoneMeta[] = [
@@ -170,11 +173,6 @@ export function getPresetCamera(
   }
 }
 
-/**
- * Resolves each of the 8 canonical construction stages for a project using
- * actual logged SQLite tasks first, or an explicit proportional derivation from
- * the persisted project `actual_progress_pct` when no stage task is logged yet.
- */
 export function resolveProjectInfrastructureZones(
   project: ManagedProjectRecord | null,
   tasks: BackendTaskRecord[],
@@ -194,7 +192,9 @@ export function resolveProjectInfrastructureZones(
       const avgPlanned =
         matching.reduce((sum, t) => sum + Number(t.planned_progress_pct || 0), 0) / matching.length
       const hasDelayed = matching.some((t) => t.status === 'Delayed')
-      const allCompleted = matching.every((t) => t.status === 'Completed' || t.actual_progress_pct >= 100)
+      const allCompleted = matching.every(
+        (t) => t.status === 'Completed' || t.actual_progress_pct >= 100,
+      )
       const hasInProgress = matching.some((t) => t.status === 'In Progress')
 
       let visualState: ZoneVisualState = 'pending'
@@ -219,8 +219,6 @@ export function resolveProjectInfrastructureZones(
       }
     }
 
-    // No task logged specifically for this stage: derive proportional stage position
-    // transparently from the project's persisted actual_progress_pct.
     const bandSize = 100 / INFRASTRUCTURE_ZONES.length
     const bandStart = idx * bandSize
     const bandEnd = (idx + 1) * bandSize
@@ -254,10 +252,11 @@ export function resolveProjectInfrastructureZones(
 }
 
 export function getZoneColor(state: ZoneVisualState, fallbackHex?: string): string {
-  if (state === 'completed') return DESIGN_PALETTE_HEX.sage
-  if (state === 'at-risk') return DESIGN_PALETTE_HEX.coral
-  if (state === 'active') return DESIGN_PALETTE_HEX.blue
-  return fallbackHex || DESIGN_PALETTE_HEX.sand
+  const palette = getThemePalette()
+  if (state === 'completed') return palette.success
+  if (state === 'at-risk') return palette.danger
+  if (state === 'active') return palette.orange
+  return fallbackHex || palette.sand
 }
 
 export function getZoneStateLabel(state: ZoneVisualState): string {
@@ -267,10 +266,6 @@ export function getZoneStateLabel(state: ZoneVisualState): string {
   return 'Pending'
 }
 
-/**
- * Converts geographic latitude/longitude (degrees) to 3D Cartesian coordinates
- * on a sphere of given radius (matching standard Three.js SphereGeometry UV mapping).
- */
 export function latLonToSpherePosition(
   latitude: number,
   longitude: number,

@@ -9,7 +9,7 @@ export function BrandLogo({ collapsed = false, className }: BrandLogoProps) {
   return (
     <div className={cn('flex items-center gap-3', className)}>
       <div
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-coral/80 bg-coral text-editorial-blue"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[6px] bg-[#4680ff] text-[#ffffff]"
         aria-hidden="true"
       >
         <svg
@@ -21,7 +21,6 @@ export function BrandLogo({ collapsed = false, className }: BrandLogoProps) {
           strokeLinecap="round"
           strokeLinejoin="round"
         >
-          {/* Minimal architectural bridge arch + deck lines */}
           <path d="M2 16h20" />
           <path d="M5 16v-4c0-3.5 3.1-6 7-6s7 2.5 7 6v4" />
           <path d="M8.5 16v-5" />
@@ -32,10 +31,10 @@ export function BrandLogo({ collapsed = false, className }: BrandLogoProps) {
 
       {!collapsed && (
         <div className="min-w-0 leading-tight">
-          <div className="truncate text-sm font-semibold tracking-tight text-surface">
+          <div className="truncate text-sm font-semibold tracking-tight text-[var(--bx-black)]">
             AI Bridge X
           </div>
-          <div className="truncate text-[11px] font-medium tracking-wide text-sand/85">
+          <div className="truncate text-[11px] font-medium tracking-wide text-[var(--bx-muted)]">
             Infrastructure Platform
           </div>
         </div>

@@ -19,7 +19,7 @@ export function NotFoundPage() {
             title="Unknown Workspace Route"
             description="Return to the Overview workspace or pick a valid module from the sidebar."
             action={
-              <Link to="/">
+              <Link to="/overview">
                 <Button variant="primary" leftIcon={<ArrowLeft className="h-4 w-4" />}>
                   Return to Overview
                 </Button>

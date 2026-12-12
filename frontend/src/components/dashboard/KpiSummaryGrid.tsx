@@ -1,8 +1,7 @@
 import { useRef } from 'react'
-import { Activity, AlertCircle, Building2, CheckCircle2, Clock, TrendingUp } from 'lucide-react'
+import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import { useReducedMotion } from '../../hooks/useReducedMotion'
 import { useAnimatedNumber, useGsapStagger } from '../../lib/motion'
-import { Badge, Card } from '../ui'
 
 export interface KpiSummaryGridProps {
   totalProjects: number
@@ -12,6 +11,62 @@ export interface KpiSummaryGridProps {
   completedProjects: number
   averagePredictedDurationDays: number | null
   mlStatus: 'loading' | 'ready' | 'error' | 'empty'
+  dbStatus?: 'loading' | 'ready' | 'error'
+  seededReferenceOnly?: boolean
+}
+
+function SparklineGraphic() {
+  return (
+    <svg viewBox="0 0 86 38" className="h-[38px] w-[76px] shrink-0 text-white/85" fill="none" aria-hidden="true">
+      <polyline
+        points="2,28 16,22 29,26 44,12 58,18 72,8 84,11"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="84" cy="11" r="2.5" fill="currentColor" />
+    </svg>
+  )
+}
+
+function AreaSparkGraphic() {
+  return (
+    <svg viewBox="0 0 86 38" className="h-[38px] w-[76px] shrink-0 text-white" fill="none" aria-hidden="true">
+      <path
+        d="M2,34 L2,24 C14,20 20,25 32,16 C44,7 52,19 64,12 C74,6 80,10 84,8 L84,34 Z"
+        fill="currentColor"
+        fillOpacity="0.22"
+      />
+      <path
+        d="M2,24 C14,20 20,25 32,16 C44,7 52,19 64,12 C74,6 80,10 84,8"
+        stroke="currentColor"
+        strokeOpacity="0.9"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+function BarsSparkGraphic() {
+  const heights = [14, 24, 18, 30, 22, 28, 34]
+  return (
+    <svg viewBox="0 0 86 38" className="h-[38px] w-[76px] shrink-0 text-white/85" aria-hidden="true">
+      {heights.map((h, i) => (
+        <rect
+          key={i}
+          x={i * 12 + 4}
+          y={36 - h}
+          width="6"
+          height={h}
+          rx="1.5"
+          fill="currentColor"
+          fillOpacity={i % 2 === 0 ? 0.85 : 0.65}
+        />
+      ))}
+    </svg>
+  )
 }
 
 export function KpiSummaryGrid({
@@ -22,6 +77,8 @@ export function KpiSummaryGrid({
   completedProjects,
   averagePredictedDurationDays,
   mlStatus,
+  dbStatus = 'ready',
+  seededReferenceOnly = false,
 }: KpiSummaryGridProps) {
   const gridRef = useRef<HTMLElement | null>(null)
   const reducedMotion = useReducedMotion()
@@ -33,11 +90,19 @@ export function KpiSummaryGrid({
     reducedMotion,
   )
 
-  const animTotal = useAnimatedNumber(totalProjects, 0, reducedMotion)
-  const animActive = useAnimatedNumber(activeProjects, 0, reducedMotion)
-  const animAvgProgress = useAnimatedNumber(averageProgressPct, 1, reducedMotion)
-  const animAtRisk = useAnimatedNumber(atRiskProjects, 0, reducedMotion)
-  const animCompleted = useAnimatedNumber(completedProjects, 0, reducedMotion)
+  const animTotal = useAnimatedNumber(dbStatus === 'error' ? null : totalProjects, 0, reducedMotion)
+  const animActive = useAnimatedNumber(dbStatus === 'error' ? null : activeProjects, 0, reducedMotion)
+  const animAvgProgress = useAnimatedNumber(
+    dbStatus === 'error' ? null : averageProgressPct,
+    1,
+    reducedMotion,
+  )
+  const animAtRisk = useAnimatedNumber(dbStatus === 'error' ? null : atRiskProjects, 0, reducedMotion)
+  const animCompleted = useAnimatedNumber(
+    dbStatus === 'error' ? null : completedProjects,
+    0,
+    reducedMotion,
+  )
   const animMlAvg = useAnimatedNumber(
     mlStatus === 'ready' ? averagePredictedDurationDays : null,
     1,
@@ -47,71 +112,62 @@ export function KpiSummaryGrid({
   const cards = [
     {
       id: 'total',
-      label: 'Total Projects',
-      value: animTotal,
-      subtext: 'Filtered portfolio records',
-      sourceBadge: <Badge variant="warning">DEMO DATA</Badge>,
-      icon: Building2,
-      accent: 'text-editorial-blue',
+      title: 'Total Projects',
+      value: dbStatus === 'error' ? 'Unavailable' : dbStatus === 'loading' ? '...' : String(animTotal),
+      delta:
+        dbStatus === 'error'
+          ? 'Database unavailable'
+          : `${animCompleted} Completed · ${seededReferenceOnly ? 'Seeded Ref' : 'Database'}`,
+      bgClass: 'bg-[#4680ff]/82',
+      trend: 'up' as const,
+      graphic: 'line' as const,
     },
     {
       id: 'active',
-      label: 'Active Projects',
-      value: animActive,
-      subtext: 'Ongoing execution phase',
-      sourceBadge: <Badge variant="warning">DEMO DATA</Badge>,
-      icon: Activity,
-      accent: 'text-editorial-blue',
+      title: 'Active Projects',
+      value: dbStatus === 'error' ? 'Unavailable' : dbStatus === 'loading' ? '...' : String(animActive),
+      delta:
+        dbStatus === 'error'
+          ? 'Database unavailable'
+          : `${animAtRisk} At Delay Risk`,
+      bgClass: 'bg-[#00bcd4]/82',
+      trend: atRiskProjects > 0 ? ('down' as const) : ('up' as const),
+      graphic: 'area' as const,
     },
     {
       id: 'avg-progress',
-      label: 'Avg. Construction Progress',
-      value: averageProgressPct !== null ? `${animAvgProgress}%` : '—',
-      subtext: 'Actual across filtered sites',
-      sourceBadge: <Badge variant="warning">DEMO DATA</Badge>,
-      icon: TrendingUp,
-      accent: 'text-editorial-blue',
-    },
-    {
-      id: 'risk',
-      label: 'Projects at Delay Risk',
-      value: animAtRisk,
-      subtext: 'Flagged in demo status',
-      sourceBadge: <Badge variant="warning">DEMO DATA</Badge>,
-      icon: AlertCircle,
-      accent: atRiskProjects > 0 ? 'text-coral' : 'text-editorial-blue',
-    },
-    {
-      id: 'completed',
-      label: 'Completed Projects',
-      value: animCompleted,
-      subtext: 'Final inspection cleared',
-      sourceBadge: <Badge variant="warning">DEMO DATA</Badge>,
-      icon: CheckCircle2,
-      accent: 'text-sage',
+      title: 'Avg. Construction Progress',
+      value:
+        dbStatus === 'error'
+          ? 'Unavailable'
+          : dbStatus === 'loading'
+            ? '...'
+            : averageProgressPct !== null
+              ? `${animAvgProgress}%`
+              : '—',
+      delta: 'Duration-weighted task average',
+      bgClass: 'bg-[#4caf50]/82',
+      trend: 'up' as const,
+      graphic: 'bars' as const,
     },
     {
       id: 'ml-avg',
-      label: 'Avg. Predicted Duration',
+      title: 'Avg. Predicted Duration',
       value:
         mlStatus === 'loading'
-          ? 'Loading...'
+          ? '...'
           : mlStatus === 'ready' && averagePredictedDurationDays !== null
-            ? `${animMlAvg} days`
+            ? `${animMlAvg}d`
             : 'Unavailable',
-      subtext:
+      delta:
         mlStatus === 'ready'
-          ? 'Live XGBoost task benchmarks'
+          ? 'XGBoost live duration estimate'
           : mlStatus === 'error'
-            ? 'POST /predict unreachable'
-            : 'No benchmark task selected',
-      sourceBadge: (
-        <Badge variant={mlStatus === 'ready' ? 'info' : 'neutral'}>
-          {mlStatus === 'ready' ? 'LIVE ML API' : 'ML API'}
-        </Badge>
-      ),
-      icon: Clock,
-      accent: 'text-coral',
+            ? 'Prediction service offline'
+            : 'No benchmark tasks',
+      bgClass: 'bg-[#4680ff]/82',
+      trend: mlStatus === 'ready' ? ('flat' as const) : ('down' as const),
+      graphic: 'line' as const,
     },
   ]
 
@@ -119,31 +175,40 @@ export function KpiSummaryGrid({
     <section
       ref={gridRef}
       aria-label="Executive KPI Summary"
-      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6"
+      className="grid gap-[24px] sm:grid-cols-2 xl:grid-cols-4"
     >
       {cards.map((item) => {
-        const Icon = item.icon
-        return (
-          <Card
-            key={item.id}
-            padding="sm"
-            className="bx-kpi-card flex flex-col justify-between transition-[transform,border-color] duration-150 hover:-translate-y-0.5"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <p className="bx-label leading-snug">{item.label}</p>
-              <Icon className={`h-4 w-4 shrink-0 ${item.accent}`} aria-hidden="true" />
-            </div>
+        const TrendIcon =
+          item.trend === 'up'
+            ? ArrowUpRight
+            : item.trend === 'down'
+              ? ArrowDownRight
+              : Minus
 
-            <div className="mt-3">
-              <p className="text-2xl font-semibold tracking-tight text-editorial-blue bx-tabular">
+        return (
+          <article
+            key={item.id}
+            className={`bx-kpi-card flex min-h-[127px] items-center justify-between gap-3 rounded-[14px] border border-white/30 p-[24px] text-white shadow-[0_12px_28px_rgba(15,35,66,0.12),inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-md transition-transform duration-150 hover:-translate-y-0.5 ${item.bgClass}`}
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[14px] font-normal text-white/95">{item.title}</p>
+              <p className="mt-1 text-[28px] font-light leading-tight tracking-tight text-white bx-tabular">
                 {item.value}
               </p>
-              <div className="mt-2 flex items-center justify-between gap-2 border-t border-border-neutral pt-2">
-                <span className="truncate text-[11px] text-charcoal/70">{item.subtext}</span>
-                {item.sourceBadge}
-              </div>
+              <p className="mt-1.5 flex items-center gap-1 truncate text-xs text-white/70">
+                <TrendIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{item.delta}</span>
+              </p>
             </div>
-          </Card>
+
+            {item.graphic === 'area' ? (
+              <AreaSparkGraphic />
+            ) : item.graphic === 'bars' ? (
+              <BarsSparkGraphic />
+            ) : (
+              <SparklineGraphic />
+            )}
+          </article>
         )
       })}
     </section>

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { CheckCircle2, RefreshCw, ShieldCheck, Trash2, UserPlus } from 'lucide-react'
 import { PageHeader } from '../components/layout'
 import {
@@ -22,6 +22,7 @@ import {
   getManagedUsers,
   patchManagedUser,
   postManagedUser,
+  toUserErrorMessage,
 } from '../services/apiClient'
 import type { AuthUser, UserRole } from '../types/api'
 
@@ -45,34 +46,36 @@ export function UserManagementPage() {
   const [newEmail, setNewEmail] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [newRole, setNewRole] = useState<UserRole>('project_manager')
-  const [newProjectsCsv, setNewProjectsCsv] = useState('BX-DEMO-001,BX-DEMO-002')
+  const [newProjectsCsv, setNewProjectsCsv] = useState('')
   const [creating, setCreating] = useState(false)
 
   useEffect(() => {
-    let cancelled = false
-    getManagedUsers()
+    const controller = new AbortController()
+    getManagedUsers({ signal: controller.signal, forceRefresh: refreshNonce > 0 })
       .then((res) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setUsers(res.users)
           setLoadError(null)
           setLoading(false)
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Unable to fetch user directory.')
+        if (!controller.signal.aborted) {
+          setLoadError(
+            toUserErrorMessage(err, 'Unable to load user directory. Please try again.'),
+          )
           setLoading(false)
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [refreshNonce])
 
-  function reloadDirectory() {
+  const reloadDirectory = useCallback(() => {
     setLoading(true)
     setRefreshNonce((n) => n + 1)
-  }
+  }, [])
 
   async function handleCreateUser(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -80,10 +83,13 @@ export function UserManagementPage() {
     setActionError(null)
     setCreating(true)
     try {
-      const assigned = newProjectsCsv
-        .split(',')
-        .map((s) => s.trim().toUpperCase())
-        .filter(Boolean)
+      const assigned =
+        newRole === 'project_manager'
+          ? newProjectsCsv
+            .split(',')
+            .map((s) => s.trim().toUpperCase())
+            .filter(Boolean)
+          : []
       const res = await postManagedUser({
         full_name: newFullName.trim(),
         username: newUsername.trim(),
@@ -98,138 +104,153 @@ export function UserManagementPage() {
       setNewUsername('')
       setNewEmail('')
       setNewPassword('')
+      setNewProjectsCsv('')
       reloadDirectory()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Could not create user account.')
+      setActionError(
+        toUserErrorMessage(err, 'Could not create user account. Please check inputs.'),
+      )
     } finally {
       setCreating(false)
     }
   }
 
-  async function handleRoleChange(targetUser: AuthUser, nextRole: UserRole) {
-    setActionMsg(null)
-    setActionError(null)
-    try {
-      await patchManagedUser(targetUser.id, { role: nextRole })
-      setActionMsg(`Updated role for '${targetUser.username}' to ${nextRole}.`)
-      reloadDirectory()
-      if (currentUser?.id === targetUser.id) {
-        await refreshProfile()
+  const handleRoleChange = useCallback(
+    async (targetUser: AuthUser, nextRole: UserRole) => {
+      setActionMsg(null)
+      setActionError(null)
+      try {
+        await patchManagedUser(targetUser.id, { role: nextRole })
+        setActionMsg(`Updated role for '${targetUser.username}' to ${nextRole}.`)
+        reloadDirectory()
+        if (currentUser?.id === targetUser.id) {
+          await refreshProfile()
+        }
+      } catch (err) {
+        setActionError(toUserErrorMessage(err, 'Role update failed.'))
       }
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Role update failed.')
-    }
-  }
+    },
+    [currentUser, refreshProfile, reloadDirectory],
+  )
 
-  async function handleToggleActive(targetUser: AuthUser) {
-    setActionMsg(null)
-    setActionError(null)
-    try {
-      await patchManagedUser(targetUser.id, { is_active: !targetUser.is_active })
-      setActionMsg(
-        `${targetUser.is_active ? 'Deactivated' : 'Activated'} account '${targetUser.username}'.`,
-      )
-      reloadDirectory()
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Account status update failed.')
-    }
-  }
-
-  async function handleDeleteUser(targetUser: AuthUser) {
-    setActionMsg(null)
-    setActionError(null)
-    try {
-      await deleteManagedUser(targetUser.id)
-      setActionMsg(`Deleted user '${targetUser.username}'.`)
-      reloadDirectory()
-    } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Delete user failed.')
-    }
-  }
-
-  const columns: TableColumn<AuthUser>[] = [
-    {
-      key: 'identity',
-      header: 'User Account',
-      render: (row) => (
-        <div>
-          <p className="font-semibold text-editorial-blue">{row.full_name}</p>
-          <p className="font-mono text-[11px] text-charcoal/75">
-            {row.username} · {row.email}
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: 'role',
-      header: 'Assigned Role',
-      render: (row) => (
-        <select
-          aria-label={`Role for ${row.username}`}
-          disabled={row.id === currentUser?.id}
-          value={row.role}
-          onChange={(e) => void handleRoleChange(row, e.target.value as UserRole)}
-          className="h-8 rounded-sm border border-border-neutral bg-surface px-2 text-xs text-editorial-blue disabled:bg-sand/60"
-        >
-          {ROLE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.value}
-            </option>
-          ))}
-        </select>
-      ),
-    },
-    {
-      key: 'projects',
-      header: 'Assigned Projects',
-      render: (row) => (
-        <span className="font-mono text-[11px] text-charcoal/80">
-          {row.role === 'administrator'
-            ? 'ALL (Admin)'
-            : row.assigned_projects.length > 0
-              ? row.assigned_projects.join(', ')
-              : '—'}
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (row) => (
-        <Badge variant={row.is_active ? 'success' : 'critical'} showDot>
-          {row.is_active ? 'Active' : 'Disabled'}
-        </Badge>
-      ),
-    },
-    {
-      key: 'actions',
-      header: 'Controls',
-      render: (row) => {
-        const isSelf = row.id === currentUser?.id
-        return (
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={isSelf}
-              onClick={() => void handleToggleActive(row)}
-            >
-              {row.is_active ? 'Disable' : 'Enable'}
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              disabled={isSelf}
-              leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-              onClick={() => void handleDeleteUser(row)}
-            >
-              Remove
-            </Button>
-          </div>
+  const handleToggleActive = useCallback(
+    async (targetUser: AuthUser) => {
+      setActionMsg(null)
+      setActionError(null)
+      try {
+        await patchManagedUser(targetUser.id, { is_active: !targetUser.is_active })
+        setActionMsg(
+          `${targetUser.is_active ? 'Deactivated' : 'Activated'} account '${targetUser.username}'.`,
         )
-      },
+        reloadDirectory()
+      } catch (err) {
+        setActionError(toUserErrorMessage(err, 'Account status update failed.'))
+      }
     },
-  ]
+    [reloadDirectory],
+  )
+
+  const handleDeleteUser = useCallback(
+    async (targetUser: AuthUser) => {
+      setActionMsg(null)
+      setActionError(null)
+      try {
+        await deleteManagedUser(targetUser.id)
+        setActionMsg(`Deleted user '${targetUser.username}'.`)
+        reloadDirectory()
+      } catch (err) {
+        setActionError(toUserErrorMessage(err, 'Delete user failed.'))
+      }
+    },
+    [reloadDirectory],
+  )
+
+  const columns: TableColumn<AuthUser>[] = useMemo(
+    () => [
+      {
+        key: 'identity',
+        header: 'User Account',
+        render: (row) => (
+          <div>
+            <p className="font-semibold text-editorial-blue">{row.full_name}</p>
+            <p className="font-mono text-[11px] text-charcoal/75">
+              {row.username} · {row.email}
+            </p>
+          </div>
+        ),
+      },
+      {
+        key: 'role',
+        header: 'Assigned Role',
+        render: (row) => (
+          <select
+            aria-label={`Role for ${row.username}`}
+            disabled={row.id === currentUser?.id}
+            value={row.role}
+            onChange={(e) => void handleRoleChange(row, e.target.value as UserRole)}
+            className="h-8 rounded-[6px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-input)] px-2 text-xs text-editorial-blue backdrop-blur-xs disabled:bg-[var(--bx-glass-card-subtle)]"
+          >
+            {ROLE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.value}
+              </option>
+            ))}
+          </select>
+        ),
+      },
+      {
+        key: 'projects',
+        header: 'Assigned Projects',
+        render: (row) => (
+          <span className="font-mono text-[11px] text-charcoal/80">
+            {row.role === 'administrator'
+              ? 'ALL (Admin)'
+              : row.assigned_projects.length > 0
+                ? row.assigned_projects.join(', ')
+                : '—'}
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        render: (row) => (
+          <Badge variant={row.is_active ? 'success' : 'critical'} showDot>
+            {row.is_active ? 'Active' : 'Disabled'}
+          </Badge>
+        ),
+      },
+      {
+        key: 'actions',
+        header: 'Controls',
+        render: (row) => {
+          const isSelf = row.id === currentUser?.id
+          return (
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isSelf}
+                onClick={() => void handleToggleActive(row)}
+              >
+                {row.is_active ? 'Disable' : 'Enable'}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={isSelf}
+                leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                onClick={() => void handleDeleteUser(row)}
+              >
+                Remove
+              </Button>
+            </div>
+          )
+        },
+      },
+    ],
+    [currentUser?.id, handleDeleteUser, handleRoleChange, handleToggleActive],
+  )
 
   return (
     <div className="space-y-6">
@@ -253,7 +274,7 @@ export function UserManagementPage() {
       {actionMsg && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-sm border border-sage bg-surface px-4 py-2.5 text-xs font-medium text-editorial-blue"
+          className="flex items-center gap-2 rounded-[10px] border border-sage/50 bg-[var(--bx-glass-card)] px-4 py-2.5 text-xs font-medium text-editorial-blue backdrop-blur-sm"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-sage" aria-hidden="true" />
           <span>{actionMsg}</span>
@@ -315,8 +336,13 @@ export function UserManagementPage() {
             />
             <Input
               label="Assigned Project Codes"
-              placeholder="BX-DEMO-001, BX-DEMO-002"
-              value={newProjectsCsv}
+              placeholder={
+                newRole === 'project_manager'
+                  ? 'e.g. BX-DEMO-001, BX-DEMO-002'
+                  : 'Not used for Administrator / Viewer'
+              }
+              disabled={newRole !== 'project_manager'}
+              value={newRole === 'project_manager' ? newProjectsCsv : ''}
               onChange={(e) => setNewProjectsCsv(e.target.value)}
             />
             <div className="flex items-end md:col-span-3">
@@ -339,7 +365,7 @@ export function UserManagementPage() {
           <div>
             <CardTitle>Registered Workspace Accounts ({users.length})</CardTitle>
             <CardDescription>
-              Password hashes are never returned by the FastAPI API.
+              Password credentials are securely hashed and never returned.
             </CardDescription>
           </div>
         </CardHeader>

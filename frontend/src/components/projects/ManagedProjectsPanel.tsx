@@ -6,6 +6,7 @@ import {
   getBackendProjects,
   patchUpdateProject,
   postCreateProject,
+  toUserErrorMessage,
 } from '../../services/apiClient'
 import type { ManagedProjectRecord } from '../../types/api'
 import {
@@ -22,7 +23,11 @@ import {
   Select,
 } from '../ui'
 
-export function ManagedProjectsPanel() {
+export interface ManagedProjectsPanelProps {
+  onProjectsChanged?: () => void
+}
+
+export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanelProps = {}) {
   const { user } = useAuth()
   const [projects, setProjects] = useState<ManagedProjectRecord[]>([])
   const [scopedToAssigned, setScopedToAssigned] = useState(false)
@@ -34,14 +39,14 @@ export function ManagedProjectsPanel() {
   const [newCode, setNewCode] = useState('')
   const [newName, setNewName] = useState('')
   const [newType, setNewType] = useState('Arch Bridge')
-  const [newLocation, setNewLocation] = useState('Hyderabad')
+  const [newLocation, setNewLocation] = useState('')
   const [creating, setCreating] = useState(false)
 
   useEffect(() => {
-    let cancelled = false
-    getBackendProjects()
+    const controller = new AbortController()
+    getBackendProjects({ signal: controller.signal, forceRefresh: refreshNonce > 0 })
       .then((res) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setProjects(res.projects)
           setScopedToAssigned(res.scoped_to_assigned)
           setErrorMsg(null)
@@ -49,19 +54,20 @@ export function ManagedProjectsPanel() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setErrorMsg(err instanceof Error ? err.message : 'Unable to load backend project records.')
+        if (!controller.signal.aborted) {
+          setErrorMsg(toUserErrorMessage(err, 'Unable to load project records right now.'))
           setLoading(false)
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [refreshNonce])
 
   function reloadProjects() {
     setLoading(true)
     setRefreshNonce((n) => n + 1)
+    onProjectsChanged?.()
   }
 
   const canCreate = Boolean(user?.permissions.can_create_projects)
@@ -85,12 +91,15 @@ export function ManagedProjectsPanel() {
         actual_progress_pct: 10,
         notes: 'Created from authenticated Administrator workspace',
       })
-      setFeedbackMsg(`Created backend project '${res.project.project_code}'.`)
+      setFeedbackMsg(`Created project '${res.project.project_code}'.`)
       setNewCode('')
       setNewName('')
+      setNewLocation('')
       reloadProjects()
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to create project record.')
+      setErrorMsg(
+        toUserErrorMessage(err, 'Unable to create project record. Please check inputs.'),
+      )
     } finally {
       setCreating(false)
     }
@@ -110,7 +119,9 @@ export function ManagedProjectsPanel() {
       )
       reloadProjects()
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Project update rejected by backend RBAC.')
+      setErrorMsg(
+        toUserErrorMessage(err, 'You do not have permission to update this project.'),
+      )
     }
   }
 
@@ -122,7 +133,9 @@ export function ManagedProjectsPanel() {
       setFeedbackMsg(`Deleted project '${projectCode}'.`)
       reloadProjects()
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Delete rejected by backend RBAC.')
+      setErrorMsg(
+        toUserErrorMessage(err, 'You do not have permission to delete this project.'),
+      )
     }
   }
 
@@ -130,13 +143,13 @@ export function ManagedProjectsPanel() {
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Role-Protected Backend Project Records (SQLite)</CardTitle>
+          <CardTitle>Role-Protected Project Records</CardTitle>
           <CardDescription>
             {scopedToAssigned
-              ? 'Scoped to your Project Manager assignments. Unassigned projects are restricted on the backend.'
+              ? 'Scoped to your Project Manager assignments. Unassigned projects are restricted.'
               : canEdit
-                ? 'Full SQLite-backed project registry with backend role verification.'
-                : 'Read-only Viewer mode: project mutations and user management are blocked on the backend.'}
+                ? 'Full workspace project registry with role-based access enforcement.'
+                : 'Read-only Viewer mode: project edits and removals are restricted for this role.'}
           </CardDescription>
         </div>
         <div className="flex items-center gap-2">
@@ -209,7 +222,7 @@ export function ManagedProjectsPanel() {
             <Input
               label="Location"
               required
-              placeholder="Hyderabad"
+              placeholder="e.g. Hyderabad"
               value={newLocation}
               onChange={(e) => setNewLocation(e.target.value)}
             />
@@ -229,10 +242,10 @@ export function ManagedProjectsPanel() {
         )}
 
         {loading ? (
-          <LoadingIndicator label="Loading SQLite project records..." />
+          <LoadingIndicator label="Loading project records..." />
         ) : projects.length === 0 ? (
           <p className="rounded-sm border border-border-neutral bg-ivory/40 px-4 py-3 text-xs text-charcoal/80">
-            No backend project records are currently assigned to your account.
+            No project records are currently assigned to your account.
           </p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">

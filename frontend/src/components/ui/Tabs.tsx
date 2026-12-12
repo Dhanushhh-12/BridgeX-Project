@@ -76,7 +76,7 @@ export function Tabs({
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="flex flex-nowrap gap-1 overflow-x-auto border-b border-border-neutral sm:flex-wrap"
+        className="flex flex-nowrap gap-1 overflow-x-auto border-b border-[var(--bx-glass-divider)] sm:flex-wrap"
       >
         {items.map((item, index) => {
           const isSelected = currentTab?.id === item.id
@@ -103,13 +103,13 @@ export function Tabs({
                 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-editorial-blue',
                 'disabled:cursor-not-allowed disabled:opacity-45',
                 isSelected
-                  ? 'font-semibold text-editorial-blue'
-                  : 'font-medium text-charcoal/75 hover:text-editorial-blue',
+                  ? 'font-semibold text-[#4680ff]'
+                  : 'font-medium text-[var(--bx-muted)] hover:text-[var(--bx-black)]',
               )}
             >
               <span>{item.label}</span>
               {item.badge !== undefined && (
-                <span className="rounded-xs border border-border-neutral bg-sand px-1.5 py-0.5 font-mono text-[11px] font-semibold text-editorial-blue">
+                <span className="rounded-[6px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--bx-black)]">
                   {item.badge}
                 </span>
               )}
@@ -118,7 +118,7 @@ export function Tabs({
                   layoutId={`${baseId}-active-tab`}
                   transition={BX_OVERLAY_TRANSITION}
                   aria-hidden="true"
-                  className="absolute inset-x-0 bottom-0 h-[2px] bg-coral"
+                  className="absolute inset-x-0 bottom-0 h-[2px] bg-[#4680ff]"
                 />
               )}
             </button>

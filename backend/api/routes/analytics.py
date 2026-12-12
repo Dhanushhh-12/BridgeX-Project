@@ -12,6 +12,7 @@ from backend.api.deps import get_current_user, require_roles
 from backend.db.database import get_db_connection, utc_now_iso
 from backend.services.platform_db_service import (
     get_platform_analytics_summary,
+    recalculate_project_progress_in_db,
     record_audit_event,
     serialize_task,
 )
@@ -141,6 +142,7 @@ def update_task(
                 row["id"],
             ),
         )
+        recalculate_project_progress_in_db(conn, row["project_code"], current_user["id"])
         updated = conn.execute(
             """
             SELECT t.*, p.name AS project_name

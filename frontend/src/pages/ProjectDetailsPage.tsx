@@ -16,11 +16,11 @@ import {
   Table,
   type TableColumn,
 } from '../components/ui'
-import { DEMO_PROJECTS } from '../data/demoOverviewData'
 import {
   getBackendProjectDetail,
   getWeather,
   postPredict,
+  toUserErrorMessage,
 } from '../services/apiClient'
 import type {
   BackendTaskRecord,
@@ -31,23 +31,12 @@ import type {
 } from '../types/api'
 
 function resolveProjectCode(rawId: string | undefined): string {
-  if (!rawId) return ''
-  const matchedDemo = DEMO_PROJECTS.find(
-    (p) => p.id === rawId || p.projectCode.toLowerCase() === rawId.toLowerCase(),
-  )
-  return matchedDemo ? matchedDemo.projectCode : rawId.toUpperCase()
+  return rawId?.trim().toUpperCase() ?? ''
 }
 
 export function ProjectDetailsPage() {
   const { projectId } = useParams<{ projectId: string }>()
   const resolvedCode = resolveProjectCode(projectId)
-  const fallbackDemo = useMemo(
-    () =>
-      DEMO_PROJECTS.find(
-        (p) => p.id === projectId || p.projectCode.toUpperCase() === resolvedCode,
-      ) ?? null,
-    [projectId, resolvedCode],
-  )
 
   const [detailState, setDetailState] = useState<{
     status: 'loading' | 'ready' | 'error'
@@ -63,18 +52,18 @@ export function ProjectDetailsPage() {
   }>({ status: 'loading', data: null, error: null })
 
   const [mlState, setMlState] = useState<{
-    status: 'loading' | 'ready' | 'error'
+    status: 'loading' | 'ready' | 'error' | 'empty'
     data: PredictionResponse | null
     error: string | null
   }>({ status: 'loading', data: null, error: null })
 
   useEffect(() => {
     if (!resolvedCode) return
-    let cancelled = false
+    const controller = new AbortController()
 
-    getBackendProjectDetail(resolvedCode)
+    getBackendProjectDetail(resolvedCode, { signal: controller.signal })
       .then((res) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setDetailState({
             status: 'ready',
             project: res.project,
@@ -84,26 +73,26 @@ export function ProjectDetailsPage() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setDetailState({
             status: 'error',
             project: null,
             tasks: [],
-            error: err instanceof Error ? err.message : 'Unable to fetch project details.',
+            error: toUserErrorMessage(err, 'Unable to fetch project details right now.'),
           })
         }
       })
 
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [resolvedCode])
 
   const activeCoords = useMemo(() => {
-    const lat = detailState.project?.latitude ?? fallbackDemo?.latitude ?? null
-    const lon = detailState.project?.longitude ?? fallbackDemo?.longitude ?? null
+    const lat = detailState.project?.latitude ?? null
+    const lon = detailState.project?.longitude ?? null
     return lat !== null && lon !== null ? { latitude: lat, longitude: lon } : null
-  }, [detailState.project, fallbackDemo])
+  }, [detailState.project])
 
   const benchmarkPayload: PredictionRequestPayload | null = useMemo(() => {
     const firstTask = detailState.tasks[0]
@@ -118,67 +107,126 @@ export function ProjectDetailsPage() {
         complexity_level: firstTask.complexity_level,
       }
     }
-    if (fallbackDemo) return fallbackDemo.benchmarkTask
-    if (detailState.project) {
-      return {
-        task_type: 'Excavation',
-        contractor: 'Apex Builders',
-        planned_duration: 12,
-        crew_size: 16,
-        material_cost: 65000,
-        weather_risk: 2,
-        complexity_level: 5,
-      }
-    }
     return null
-  }, [detailState.project, detailState.tasks, fallbackDemo])
+  }, [detailState.tasks])
+
+  const activeLat = activeCoords?.latitude ?? null
+  const activeLon = activeCoords?.longitude ?? null
 
   useEffect(() => {
-    if (!activeCoords) return
-    let cancelled = false
-    getWeather({
-      latitude: activeCoords.latitude,
-      longitude: activeCoords.longitude,
-      days: 7,
-      thresholdMm: 5.0,
-    })
+    if (activeLat === null || activeLon === null) return
+    const controller = new AbortController()
+    getWeather(
+      {
+        latitude: activeLat,
+        longitude: activeLon,
+        days: 7,
+        thresholdMm: 5.0,
+      },
+      { signal: controller.signal },
+    )
       .then((data) => {
-        if (!cancelled) setWeatherState({ status: 'ready', data, error: null })
+        if (!controller.signal.aborted) setWeatherState({ status: 'ready', data, error: null })
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setWeatherState({
             status: 'error',
             data: null,
-            error: err instanceof Error ? err.message : 'Weather service unavailable.',
+            error: toUserErrorMessage(err, 'Weather information could not be retrieved.'),
           })
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [activeCoords])
+  }, [activeLat, activeLon])
+
+  const benchmarkKey = benchmarkPayload ? JSON.stringify(benchmarkPayload) : null
 
   useEffect(() => {
-    if (!benchmarkPayload) return
-    let cancelled = false
-    postPredict(benchmarkPayload)
+    if (detailState.status === 'loading') return
+    if (!benchmarkKey) {
+      Promise.resolve().then(() => {
+        setMlState({ status: 'empty', data: null, error: null })
+      })
+      return
+    }
+    const payload = JSON.parse(benchmarkKey) as PredictionRequestPayload
+    const controller = new AbortController()
+    postPredict(payload, { signal: controller.signal })
       .then((data) => {
-        if (!cancelled) setMlState({ status: 'ready', data, error: null })
+        if (!controller.signal.aborted) setMlState({ status: 'ready', data, error: null })
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setMlState({
             status: 'error',
             data: null,
-            error: err instanceof Error ? err.message : 'ML prediction service unavailable.',
+            error: toUserErrorMessage(err, 'Delay forecast service is temporarily unavailable.'),
           })
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [benchmarkPayload])
+  }, [benchmarkKey, detailState.status])
+
+  const taskColumns: TableColumn<BackendTaskRecord>[] = useMemo(
+    () => [
+      {
+        key: 'task_code',
+        header: 'Task Code',
+        render: (r) => (
+          <span className="font-mono text-xs font-semibold text-editorial-blue">{r.task_code}</span>
+        ),
+      },
+      {
+        key: 'task_name',
+        header: 'Task Name',
+        render: (r) => <span className="font-medium text-editorial-blue">{r.task_name}</span>,
+      },
+      {
+        key: 'category',
+        header: 'Stage / Contractor',
+        render: (r) => (
+          <span className="text-xs text-charcoal/80">
+            {r.category} · {r.contractor}
+          </span>
+        ),
+      },
+      {
+        key: 'progress',
+        header: 'Progress',
+        render: (r) => (
+          <span className="font-mono text-xs text-editorial-blue bx-tabular">
+            {r.actual_progress_pct}% / {r.planned_progress_pct}% plan
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        render: (r) => (
+          <Badge
+            variant={
+              r.status === 'Delayed'
+                ? 'critical'
+                : r.status === 'Completed'
+                  ? 'success'
+                  : r.status === 'In Progress'
+                    ? 'info'
+                    : 'neutral'
+            }
+            showDot
+          >
+            {r.status}
+          </Badge>
+        ),
+      },
+    ],
+    [],
+  )
 
   if (detailState.status === 'loading') {
     return (
@@ -189,7 +237,7 @@ export function ProjectDetailsPage() {
           breadcrumbs={[{ label: 'Projects', to: '/projects' }, { label: resolvedCode }]}
         />
         <Card>
-          <LoadingIndicator label="Loading persisted project record and tasks from FastAPI..." />
+          <LoadingIndicator label="Loading project details and linked tasks..." />
         </Card>
       </div>
     )
@@ -226,70 +274,19 @@ export function ProjectDetailsPage() {
     )
   }
 
-  const taskColumns: TableColumn<BackendTaskRecord>[] = [
-    {
-      key: 'task_code',
-      header: 'Task Code',
-      render: (r) => <span className="font-mono text-xs font-semibold text-editorial-blue">{r.task_code}</span>,
-    },
-    {
-      key: 'task_name',
-      header: 'Task Name',
-      render: (r) => <span className="font-medium text-editorial-blue">{r.task_name}</span>,
-    },
-    {
-      key: 'category',
-      header: 'Stage / Contractor',
-      render: (r) => (
-        <span className="text-xs text-charcoal/80">
-          {r.category} · {r.contractor}
-        </span>
-      ),
-    },
-    {
-      key: 'progress',
-      header: 'Progress',
-      render: (r) => (
-        <span className="font-mono text-xs text-editorial-blue bx-tabular">
-          {r.actual_progress_pct}% / {r.planned_progress_pct}% plan
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (r) => (
-        <Badge
-          variant={
-            r.status === 'Delayed'
-              ? 'critical'
-              : r.status === 'Completed'
-                ? 'success'
-                : r.status === 'In Progress'
-                  ? 'info'
-                  : 'neutral'
-          }
-          showDot
-        >
-          {r.status}
-        </Badge>
-      ),
-    },
-  ]
-
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow={`${projectRecord.project_code} · ${projectRecord.project_type}`}
         title={projectRecord.name}
         description={
-          projectRecord.description || projectRecord.notes || 'Persisted SQLite infrastructure record.'
+          projectRecord.description || projectRecord.notes || 'Saved workspace infrastructure project.'
         }
         breadcrumbs={[{ label: 'Projects', to: '/projects' }, { label: projectRecord.project_code }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={projectRecord.is_demo_reference ? 'warning' : 'info'} showDot>
-              {projectRecord.is_demo_reference ? 'SEEDED DEMO REF (SQLite)' : 'Persisted SQLite'}
+              {projectRecord.is_demo_reference ? 'DEMO DATA · Seeded Ref' : 'DATABASE DATA'}
             </Badge>
             <Link to="/projects">
               <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}>
@@ -333,7 +330,7 @@ export function ProjectDetailsPage() {
           </p>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-xs bg-sand" aria-hidden="true">
             <div
-              className={projectRecord.status === 'At Risk' ? 'h-full bg-coral' : 'h-full bg-editorial-blue'}
+              className={projectRecord.status === 'At Risk' ? 'h-full bg-status-danger' : 'h-full bg-secondary'}
               style={{ width: `${projectRecord.actual_progress_pct}%` }}
             />
           </div>
@@ -364,11 +361,24 @@ export function ProjectDetailsPage() {
             <div>
               <CardTitle>Live Site Weather (7-Day Forecast)</CardTitle>
               <CardDescription>
-                Fetched live from <code>GET /weather</code> for {projectRecord.location}.
+                Live 7-day precipitation forecast for {projectRecord.location}.
               </CardDescription>
             </div>
-            <Badge variant={weatherState.status === 'ready' ? 'info' : 'neutral'} showDot>
-              LIVE FORECAST
+            <Badge
+              variant={
+                weatherState.status === 'ready'
+                  ? 'info'
+                  : weatherState.status === 'error'
+                    ? 'critical'
+                    : 'neutral'
+              }
+              showDot
+            >
+              {weatherState.status === 'ready'
+                ? 'LIVE API DATA'
+                : weatherState.status === 'error'
+                  ? 'SERVICE UNAVAILABLE'
+                  : 'Weather API'}
             </Badge>
           </CardHeader>
           <CardContent>
@@ -383,7 +393,7 @@ export function ProjectDetailsPage() {
               <ErrorState
                 compact
                 title="Weather unavailable"
-                message={weatherState.error ?? 'Could not fetch Open-Meteo data.'}
+                message={weatherState.error ?? 'Weather information could not be retrieved right now.'}
               />
             ) : (
               weatherState.data && (
@@ -418,15 +428,34 @@ export function ProjectDetailsPage() {
             <div>
               <CardTitle>Live ML Task Duration Benchmark</CardTitle>
               <CardDescription>
-                Live <code>POST /predict</code> estimate for{' '}
+                Live duration estimate for{' '}
                 <strong>{benchmarkPayload?.task_type ?? 'project benchmark'}</strong>.
               </CardDescription>
             </div>
-            <Badge variant={mlState.status === 'ready' ? 'info' : 'neutral'} showDot>
-              LIVE ML API
+            <Badge
+              variant={
+                mlState.status === 'ready'
+                  ? 'info'
+                  : mlState.status === 'error'
+                    ? 'critical'
+                    : 'neutral'
+              }
+              showDot
+            >
+              {mlState.status === 'ready'
+                ? 'LIVE API DATA'
+                : mlState.status === 'error'
+                  ? 'SERVICE UNAVAILABLE'
+                  : 'ML API'}
             </Badge>
           </CardHeader>
           <CardContent>
+            {mlState.status === 'empty' && (
+              <EmptyState
+                title="No Linked Tasks Yet"
+                description="Add a construction task under this project to run a live ML duration benchmark."
+              />
+            )}
             {mlState.status === 'loading' && (
               <LoadingIndicator label="Running XGBoost task prediction..." />
             )}
@@ -434,7 +463,7 @@ export function ProjectDetailsPage() {
               <ErrorState
                 compact
                 title="Prediction unavailable"
-                message={mlState.error ?? 'Could not query POST /predict.'}
+                message={mlState.error ?? 'Unable to generate prediction right now.'}
               />
             )}
             {mlState.status === 'ready' && mlState.data && benchmarkPayload && (
@@ -461,26 +490,26 @@ export function ProjectDetailsPage() {
         </Card>
       </div>
 
-      {/* Persisted SQLite Tasks Breakdown */}
+      {/* Saved Workspace Tasks Breakdown */}
       <Card>
         <CardHeader>
           <div>
-            <CardTitle>Persisted Construction Tasks ({detailState.tasks.length})</CardTitle>
+            <CardTitle>Saved Construction Tasks ({detailState.tasks.length})</CardTitle>
             <CardDescription>
-              Retrieved directly from SQLite via{' '}
-              <code>GET /api/v1/projects/{projectRecord.project_code}</code>.
+              Construction tasks linked to project{' '}
+              <code>{projectRecord.project_code}</code>.
             </CardDescription>
           </div>
-          <Badge variant="info">SQLite DB</Badge>
+          <Badge variant="info">DATABASE DATA</Badge>
         </CardHeader>
         <CardContent>
           <Table
-            caption="Project tasks stored in SQLite"
+            caption="Saved project construction tasks"
             columns={taskColumns}
             data={detailState.tasks}
             rowKey={(r) => r.task_code}
             emptyTitle="No construction tasks linked yet"
-            emptyDescription="Create or assign construction tasks under this project via POST /api/v1/projects/{code}/tasks."
+            emptyDescription="Create or assign construction tasks under this project from the Construction Progress workspace."
           />
         </CardContent>
       </Card>

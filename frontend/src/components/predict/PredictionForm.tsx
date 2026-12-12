@@ -83,14 +83,14 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
         <div>
           <CardTitle>Task Duration Prediction Inputs</CardTitle>
           <CardDescription>
-            Validated 1-to-1 against FastAPI <code>PredictionRequest</code> and{' '}
-            <code>config.py</code> feature encoding.
+            Validated against the platform prediction schema and feature categories.
           </CardDescription>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {PREDICTION_PRESETS.map((preset) => (
             <Button
               key={preset.id}
+              type="button"
               size="sm"
               variant="outline"
               onClick={() => applyPreset(preset.payload)}

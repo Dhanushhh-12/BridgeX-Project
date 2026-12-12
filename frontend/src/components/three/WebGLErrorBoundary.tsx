@@ -23,10 +23,10 @@ export class WebGLErrorBoundary extends Component<
     errorReason: '',
   }
 
-  static getDerivedStateFromError(error: Error): WebGLErrorBoundaryState {
+  static getDerivedStateFromError(_error: Error): WebGLErrorBoundaryState {
     return {
       hasError: true,
-      errorReason: error.message || 'WebGL 3D renderer failed to initialize.',
+      errorReason: 'The 3D visualization could not be rendered. A 2D view is shown instead.',
     }
   }
 

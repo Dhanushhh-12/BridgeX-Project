@@ -61,9 +61,9 @@ export function SearchField({
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           className={cn(
-            'h-10 w-full rounded-sm border border-border-neutral bg-surface pl-9 pr-9 text-sm text-charcoal',
-            'placeholder:text-charcoal/50 transition-colors duration-150',
-            'hover:border-editorial-blue/50 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-editorial-blue',
+            'h-10 w-full rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-input)] pl-9 pr-9 text-sm text-[var(--bx-black)] backdrop-blur-sm',
+            'placeholder:text-[var(--bx-muted)]/85 transition-colors duration-150',
+            'hover:border-[#4680ff]/45 focus-visible:border-[#4680ff] focus-visible:bg-[var(--bx-glass-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4680ff]/20',
             className,
           )}
           {...rest}

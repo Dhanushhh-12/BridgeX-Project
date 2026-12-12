@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Info, RefreshCw, Trash2 } from 'lucide-react'
 import {
   Bar,
@@ -11,6 +11,13 @@ import {
   YAxis,
 } from 'recharts'
 import { PageHeader } from '../components/layout'
+import {
+  CHART_AXIS_TICK,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../lib/theme'
 import {
   ModelPerformanceAndShap,
   PredictionForm,
@@ -29,8 +36,19 @@ import {
   type TableColumn,
 } from '../components/ui'
 import { MODEL_EVALUATION } from '../data/mlModelMetadata'
-import { ApiClientError, getHealth, postPredict } from '../services/apiClient'
-import type { HealthResponse, PredictionRequestPayload, PredictionResponse } from '../types/api'
+import {
+  ApiClientError,
+  getHealth,
+  getPlatformAnalytics,
+  postPredict,
+  toUserErrorMessage,
+} from '../services/apiClient'
+import type {
+  HealthResponse,
+  PlatformAnalyticsResponse,
+  PredictionRequestPayload,
+  PredictionResponse,
+} from '../types/api'
 
 interface SessionPredictionRun {
   id: string
@@ -43,10 +61,14 @@ interface SessionPredictionRun {
 
 export function DelayPredictionPage() {
   const [healthNonce, setHealthNonce] = useState(0)
+  const [analyticsNonce, setAnalyticsNonce] = useState(0)
   const [apiHealth, setApiHealth] = useState<{
     status: 'loading' | 'ready' | 'error'
     data: HealthResponse | null
   }>({ status: 'loading', data: null })
+  const [recentDbRuns, setRecentDbRuns] = useState<
+    PlatformAnalyticsResponse['recent_predictions']
+  >([])
 
   const [predictionState, setPredictionState] = useState<{
     status: 'idle' | 'loading' | 'ready' | 'error'
@@ -65,18 +87,37 @@ export function DelayPredictionPage() {
   const [sessionRuns, setSessionRuns] = useState<SessionPredictionRun[]>([])
 
   useEffect(() => {
-    let cancelled = false
-    getHealth()
+    const controller = new AbortController()
+    getHealth({ signal: controller.signal, forceRefresh: healthNonce > 0 })
       .then((data) => {
-        if (!cancelled) setApiHealth({ status: 'ready', data })
+        if (!controller.signal.aborted) setApiHealth({ status: 'ready', data })
       })
       .catch(() => {
-        if (!cancelled) setApiHealth({ status: 'error', data: null })
+        if (!controller.signal.aborted) setApiHealth({ status: 'error', data: null })
       })
+
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [healthNonce])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    getPlatformAnalytics({
+      signal: controller.signal,
+      forceRefresh: healthNonce > 0 || analyticsNonce > 0,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setRecentDbRuns(res.recent_predictions)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRecentDbRuns([])
+      })
+
+    return () => {
+      controller.abort()
+    }
+  }, [healthNonce, analyticsNonce])
 
   async function runPrediction(payload: PredictionRequestPayload) {
     setPredictionState({
@@ -115,10 +156,13 @@ export function DelayPredictionPage() {
         }
         return [entry, ...prev].slice(0, 12)
       })
+      setAnalyticsNonce((n) => n + 1)
     } catch (err) {
       const statusCode = err instanceof ApiClientError ? err.status : null
-      const message =
-        err instanceof Error ? err.message : 'Unexpected failure contacting POST /predict.'
+      const message = toUserErrorMessage(
+        err,
+        'Unable to generate prediction right now. Please try again.',
+      )
       setPredictionState({
         status: 'error',
         input: payload,
@@ -140,82 +184,96 @@ export function DelayPredictionPage() {
     setHealthNonce((n) => n + 1)
   }
 
-  const comparisonChartData = [...sessionRuns]
-    .reverse()
-    .map((run) => ({
-      name: `${run.runLabel} (${run.input.task_type.split(' ')[0]})`,
-      Planned: run.input.planned_duration,
-      Predicted: run.result.predicted_value,
-    }))
+  const comparisonChartData = useMemo(
+    () =>
+      [...sessionRuns].reverse().map((run) => ({
+        name: `${run.runLabel} (${run.input.task_type.split(' ')[0]})`,
+        Planned: run.input.planned_duration,
+        Predicted: run.result.predicted_value,
+      })),
+    [sessionRuns],
+  )
 
-  const historyColumns: TableColumn<SessionPredictionRun>[] = [
-    {
-      key: 'runLabel',
-      header: 'Run',
-      render: (row) => (
-        <span className="font-mono text-xs font-semibold text-editorial-blue">
-          {row.runLabel}
-        </span>
-      ),
-    },
-    {
-      key: 'task',
-      header: 'Task & Contractor',
-      render: (row) => (
-        <div className="text-xs">
-          <p className="font-semibold text-editorial-blue">{row.input.task_type}</p>
-          <p className="text-charcoal/75">{row.input.contractor}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'planned',
-      header: 'Planned',
-      align: 'right',
-      render: (row) => <span className="font-mono text-xs">{row.input.planned_duration}d</span>,
-    },
-    {
-      key: 'predicted',
-      header: 'Predicted Actual',
-      align: 'right',
-      render: (row) => (
-        <span className="font-mono text-xs font-semibold text-editorial-blue">
-          {row.result.predicted_value.toFixed(1)}d
-        </span>
-      ),
-    },
-    {
-      key: 'variance',
-      header: 'Overrun Indicator',
-      render: (row) => (
-        <Badge variant={row.varianceDays > 0 ? 'warning' : 'success'}>
-          {row.varianceDays > 0 ? `+${row.varianceDays}d over plan` : `${row.varianceDays}d`}
-        </Badge>
-      ),
-    },
-    {
-      key: 'timestamp',
-      header: 'Session Time',
-      render: (row) => <span className="font-mono text-xs text-charcoal/75">{row.timestamp}</span>,
-    },
-  ]
+  const historyColumns: TableColumn<SessionPredictionRun>[] = useMemo(
+    () => [
+      {
+        key: 'runLabel',
+        header: 'Run',
+        render: (row) => (
+          <span className="font-mono text-xs font-semibold text-editorial-blue">
+            {row.runLabel}
+          </span>
+        ),
+      },
+      {
+        key: 'task',
+        header: 'Task & Contractor',
+        render: (row) => (
+          <div className="text-xs">
+            <p className="font-semibold text-editorial-blue">{row.input.task_type}</p>
+            <p className="text-charcoal/75">{row.input.contractor}</p>
+          </div>
+        ),
+      },
+      {
+        key: 'planned',
+        header: 'Planned',
+        align: 'right',
+        render: (row) => <span className="font-mono text-xs">{row.input.planned_duration}d</span>,
+      },
+      {
+        key: 'predicted',
+        header: 'Predicted Actual',
+        align: 'right',
+        render: (row) => (
+          <span className="font-mono text-xs font-semibold text-editorial-blue">
+            {row.result.predicted_value.toFixed(1)}d
+          </span>
+        ),
+      },
+      {
+        key: 'variance',
+        header: 'Overrun Indicator',
+        render: (row) => (
+          <Badge variant={row.varianceDays > 0 ? 'warning' : 'success'}>
+            {row.varianceDays > 0 ? `+${row.varianceDays}d over plan` : `${row.varianceDays}d`}
+          </Badge>
+        ),
+      },
+      {
+        key: 'timestamp',
+        header: 'Session Time',
+        render: (row) => <span className="font-mono text-xs text-charcoal/75">{row.timestamp}</span>,
+      },
+    ],
+    [],
+  )
 
   return (
     <div className="space-y-6">
       <PageHeader
         eyebrow="Intelligence Engines"
         title="ML Delay Prediction & Analytics"
-        description="Estimate construction task actual_duration (in days) using the trained XGBoost regressor via POST /predict."
+        description="Estimate construction task actual duration (in days) using the trained XGBoost regression model."
         breadcrumbs={[{ label: 'Delay Prediction' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {apiHealth.status === 'ready' && apiHealth.data ? (
-              <Badge variant="success" showDot>
-                API {apiHealth.data.version}: {apiHealth.data.status}
+              <Badge
+                variant={
+                  apiHealth.data.status === 'healthy' && apiHealth.data.ml_model !== 'unavailable'
+                    ? 'info'
+                    : 'critical'
+                }
+                showDot
+              >
+                {apiHealth.data.ml_model === 'unavailable'
+                  ? 'SERVICE UNAVAILABLE (ML)'
+                  : `LIVE API DATA · API ${apiHealth.data.version}`}
               </Badge>
             ) : apiHealth.status === 'error' ? (
               <Badge variant="critical" showDot>
-                Backend Offline
+                SERVICE UNAVAILABLE
               </Badge>
             ) : (
               <Badge variant="neutral">Checking API...</Badge>
@@ -239,11 +297,10 @@ export function DelayPredictionPage() {
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p className="leading-relaxed">
             <strong className="text-editorial-blue">Model Scope Clarification:</strong>{' '}
-            <code>{MODEL_EVALUATION.modelPath}</code> predicts{' '}
-            <code>{MODEL_EVALUATION.targetVariable}</code> in <strong>days</strong> across 7 encoded
-            features. It does not output delay probability percentages or project completion calendar
-            dates. Positive differences above planned duration indicate potential schedule overrun,
-            not verified delays.
+            The duration model estimates total{' '}
+            <code>{MODEL_EVALUATION.targetVariable}</code> in <strong>days</strong> across 7 task
+            features. It does not output delay probability percentages or calendar completion
+            dates. Positive differences above planned duration indicate potential schedule overrun.
           </p>
         </div>
       </Card>
@@ -274,12 +331,12 @@ export function DelayPredictionPage() {
           <div>
             <CardTitle>Task-Level Prediction Comparison (Current Session)</CardTitle>
             <CardDescription>
-              Compares live <code>POST /predict</code> outputs from this browser session against
-              their planned durations. FastAPI does not persist prediction history yet.
+              Compares live prediction outputs from this browser session against their planned
+              durations (all runs are recorded in workspace history).
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            <Badge variant="neutral">Session-Only (Not Saved to DB)</Badge>
+            <Badge variant="info">LIVE API DATA</Badge>
             {sessionRuns.length > 0 && (
               <Button
                 size="sm"
@@ -311,31 +368,28 @@ export function DelayPredictionPage() {
                     margin={{ top: 10, right: 16, left: -10, bottom: 8 }}
                     barGap={6}
                   >
-                    <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="name"
-                      tick={{ fill: '#292D32', fontSize: 11 }}
-                      axisLine={{ stroke: '#DED7CB' }}
+                      tick={CHART_AXIS_TICK}
+                      axisLine={{ stroke: CHART_GRID_STROKE }}
                       tickLine={false}
                     />
                     <YAxis
                       unit="d"
-                      tick={{ fill: '#292D32', fontSize: 11 }}
+                      tick={CHART_AXIS_TICK}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
                       formatter={(v) => [`${v ?? 0} days`, undefined]}
-                      contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        borderColor: '#DED7CB',
-                        borderRadius: '4px',
-                        fontSize: '12px',
-                      }}
+                      contentStyle={CHART_TOOLTIP_STYLE}
+                      itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                      labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                     />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
-                    <Bar dataKey="Planned" name="Planned Duration (days)" fill="#183153" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="Predicted" name="Predicted Actual (days)" fill="#F0785F" radius={[2, 2, 0, 0]} />
+                    <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--bx-muted)' }} />
+                    <Bar dataKey="Predicted" name="Predicted Actual (days)" fill="#4680ff" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Planned" name="Planned Duration (days)" fill="#04a9f5" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -354,15 +408,54 @@ export function DelayPredictionPage() {
       {/* Evaluation Metrics & Global SHAP Explainability */}
       <ModelPerformanceAndShap />
 
-      {/* Missing Backend Endpoints Report */}
+      {/* Recent Persisted SQLite ML Runs */}
+      {recentDbRuns.length > 0 && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Recent Saved Predictions</CardTitle>
+              <CardDescription>
+                Latest duration prediction runs stored in workspace history.
+              </CardDescription>
+            </div>
+            <Badge variant="info" showDot>
+              DATABASE DATA
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {recentDbRuns.slice(0, 6).map((run) => (
+                <div
+                  key={run.id}
+                  className="rounded-sm border border-border-neutral bg-ivory/50 p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-editorial-blue">{run.task_type}</span>
+                    <span className="font-mono font-semibold text-editorial-blue">
+                      {Number(run.predicted_duration_days).toFixed(1)}d
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-charcoal/80">
+                    {run.contractor} · Planned {run.planned_duration}d
+                  </p>
+                  <p className="mt-1 font-mono text-[10px] text-charcoal/65">
+                    {new Date(run.created_at).toLocaleString()}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Optional Backend Extensions Note */}
       <Card variant="ivory" padding="sm">
         <div className="flex items-start gap-2.5 text-xs text-charcoal">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-coral" aria-hidden="true" />
           <p>
-            <strong className="text-editorial-blue">Optional Future Backend Extensions:</strong>{' '}
-            Persisting prediction runs across reloads requires a database table +{' '}
-            <code>GET /api/v1/predictions</code>, and returning live per-input SHAP waterfall drivers
-            requires an endpoint such as <code>POST /api/v1/predict/explain</code>.
+            <strong className="text-editorial-blue">Prediction History Note:</strong>{' '}
+            Summary predictions are saved to workspace history, while per-input feature attribution
+            charts display global model drivers unless local explanation details are requested.
           </p>
         </div>
       </Card>

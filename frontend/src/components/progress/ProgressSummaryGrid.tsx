@@ -8,6 +8,8 @@ export interface ProgressSummaryGridProps {
   pendingTasks: number
   averageProgressPct: number | null
   behindScheduleTasks: number
+  dbStatus?: 'loading' | 'ready' | 'error'
+  seededReferenceOnly?: boolean
 }
 
 export function ProgressSummaryGrid({
@@ -17,20 +19,31 @@ export function ProgressSummaryGrid({
   pendingTasks,
   averageProgressPct,
   behindScheduleTasks,
+  dbStatus = 'ready',
+  seededReferenceOnly = false,
 }: ProgressSummaryGridProps) {
+  const sourceBadge =
+    dbStatus === 'error' ? (
+      <Badge variant="critical">SERVICE UNAVAILABLE</Badge>
+    ) : dbStatus === 'loading' ? (
+      <Badge variant="neutral">Loading DB</Badge>
+    ) : (
+      <Badge variant="info">DATABASE DATA</Badge>
+    )
+
   const cards = [
     {
       id: 'total-tasks',
       label: 'Total Tasks',
-      value: String(totalTasks),
-      note: '6,000 synthetic rows in CSV',
+      value: dbStatus === 'error' ? 'Unavailable' : String(totalTasks),
+      note: seededReferenceOnly ? 'Database · Seeded Ref' : 'Saved task records',
       icon: Layers,
       accent: 'text-editorial-blue',
     },
     {
       id: 'completed-tasks',
       label: 'Completed Tasks',
-      value: String(completedTasks),
+      value: dbStatus === 'error' ? 'Unavailable' : String(completedTasks),
       note: '100% stage sign-off',
       icon: CheckCircle2,
       accent: 'text-sage',
@@ -38,7 +51,7 @@ export function ProgressSummaryGrid({
     {
       id: 'in-progress',
       label: 'In-Progress Tasks',
-      value: String(inProgressTasks),
+      value: dbStatus === 'error' ? 'Unavailable' : String(inProgressTasks),
       note: 'Active execution',
       icon: Clock,
       accent: 'text-editorial-blue',
@@ -46,23 +59,28 @@ export function ProgressSummaryGrid({
     {
       id: 'pending-tasks',
       label: 'Pending Tasks',
-      value: String(pendingTasks),
+      value: dbStatus === 'error' ? 'Unavailable' : String(pendingTasks),
       note: 'Queued for kickoff',
       icon: Hourglass,
       accent: 'text-charcoal/75',
     },
     {
       id: 'avg-progress',
-      label: 'Average Progress',
-      value: averageProgressPct !== null ? `${averageProgressPct.toFixed(1)}%` : '—',
-      note: 'Mean of task % (not ML days)',
+      label: 'Weighted Progress',
+      value:
+        dbStatus === 'error'
+          ? 'Unavailable'
+          : averageProgressPct !== null
+            ? `${averageProgressPct.toFixed(1)}%`
+            : '—',
+      note: 'Duration-weighted progress %',
       icon: TrendingUp,
       accent: 'text-editorial-blue',
     },
     {
       id: 'behind-schedule',
       label: 'Behind Schedule',
-      value: String(behindScheduleTasks),
+      value: dbStatus === 'error' ? 'Unavailable' : String(behindScheduleTasks),
       note: 'Actual days > Planned days',
       icon: AlertTriangle,
       accent: behindScheduleTasks > 0 ? 'text-coral' : 'text-editorial-blue',
@@ -87,7 +105,7 @@ export function ProgressSummaryGrid({
               <p className="text-2xl font-semibold text-editorial-blue bx-tabular">{card.value}</p>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="truncate text-[11px] text-charcoal/75">{card.note}</span>
-                <Badge variant="warning">DEMO DATA</Badge>
+                {sourceBadge}
               </div>
             </div>
           </Card>

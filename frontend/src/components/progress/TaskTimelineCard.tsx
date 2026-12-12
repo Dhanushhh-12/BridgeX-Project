@@ -1,20 +1,26 @@
 import { CalendarOff, Info } from 'lucide-react'
-import { DEMO_PROJECTS } from '../../data/demoOverviewData'
-import type { DemoTaskProgressRecord } from '../../data/demoProgressData'
+import type { BackendTaskRecord, ManagedProjectRecord } from '../../types/api'
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState } from '../ui'
 
 export interface TaskTimelineCardProps {
-  selectedProjectId: string
-  tasks: DemoTaskProgressRecord[]
+  selectedProjectCode: string
+  projects: ManagedProjectRecord[]
+  tasks: BackendTaskRecord[]
 }
 
-export function TaskTimelineCard({ selectedProjectId, tasks }: TaskTimelineCardProps) {
+export function TaskTimelineCard({
+  selectedProjectCode,
+  projects,
+  tasks,
+}: TaskTimelineCardProps) {
   const selectedProject =
-    selectedProjectId !== 'all' ? DEMO_PROJECTS.find((p) => p.id === selectedProjectId) : null
+    selectedProjectCode !== 'all'
+      ? projects.find((p) => p.project_code === selectedProjectCode) ?? null
+      : null
 
   const maxDuration = Math.max(
     1,
-    ...tasks.map((t) => Math.max(t.plannedDurationDays, t.actualDurationDays ?? 0)),
+    ...tasks.map((t) => Math.max(t.planned_duration_days, t.actual_duration_days ?? 0)),
   )
 
   return (
@@ -23,11 +29,11 @@ export function TaskTimelineCard({ selectedProjectId, tasks }: TaskTimelineCardP
         <div>
           <CardTitle>Duration &amp; Schedule Variance View</CardTitle>
           <CardDescription>
-            Compares planned duration (days) vs. recorded duration (days) where available.
+            Compares planned duration (days) vs. recorded actual duration (days) from saved tasks.
           </CardDescription>
         </div>
-        <Badge variant="warning" showDot>
-          DEMO DATA (Days Only)
+        <Badge variant="info" showDot>
+          DATABASE DATA
         </Badge>
       </CardHeader>
 
@@ -35,11 +41,12 @@ export function TaskTimelineCard({ selectedProjectId, tasks }: TaskTimelineCardP
         {selectedProject && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-border-neutral bg-ivory/70 px-4 py-3 text-xs">
             <div>
-              <span className="bx-label">Selected Project Window (Demo)</span>
+              <span className="bx-label">Selected Project Window</span>
               <p className="mt-0.5 font-semibold text-editorial-blue">{selectedProject.name}</p>
             </div>
             <div className="font-mono text-editorial-blue">
-              Planned Window: {selectedProject.startDate} &rarr; {selectedProject.expectedCompletion}
+              Planned Window: {selectedProject.start_date || 'Unset'} &rarr;{' '}
+              {selectedProject.expected_completion || 'Unset'}
             </div>
           </div>
         )}
@@ -48,10 +55,10 @@ export function TaskTimelineCard({ selectedProjectId, tasks }: TaskTimelineCardP
           <CalendarOff className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p>
             <strong className="text-editorial-blue">Task Calendar Dates Not Stored:</strong>{' '}
-            <code>construction_tasks.csv</code> contains task durations in days (
-            <code>planned_duration</code>, <code>actual_duration</code>) without start or finish
-            calendar timestamps. Bars below visualize day counts and calculable duration variance
-            honestly without inventing task dates.
+            <code>construction_tasks</code> stores task durations in days (
+            <code>planned_duration_days</code>, <code>actual_duration_days</code>) plus{' '}
+            <code>updated_at</code> without task start/end calendar dates. Bars below visualize
+            day counts honestly without inventing task schedules.
           </p>
         </div>
 
@@ -63,36 +70,38 @@ export function TaskTimelineCard({ selectedProjectId, tasks }: TaskTimelineCardP
         ) : (
           <div className="space-y-3">
             {tasks.slice(0, 6).map((task) => {
-              const plannedPct = Math.round((task.plannedDurationDays / maxDuration) * 100)
+              const plannedPct = Math.round((task.planned_duration_days / maxDuration) * 100)
               const actualPct =
-                task.actualDurationDays !== null
-                  ? Math.round((task.actualDurationDays / maxDuration) * 100)
+                task.actual_duration_days !== null
+                  ? Math.round((task.actual_duration_days / maxDuration) * 100)
                   : null
               const variance =
-                task.actualDurationDays !== null
-                  ? Number((task.actualDurationDays - task.plannedDurationDays).toFixed(1))
+                task.actual_duration_days !== null
+                  ? Number((task.actual_duration_days - task.planned_duration_days).toFixed(1))
                   : null
 
               return (
                 <div
-                  key={task.id}
+                  key={task.task_code}
                   className="rounded-sm border border-border-neutral bg-ivory/40 p-3 space-y-2"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div>
                       <span className="font-mono font-semibold text-editorial-blue">
-                        {task.taskCode}
+                        {task.task_code}
                       </span>{' '}
-                      <span className="font-medium text-charcoal">{task.taskName}</span>
+                      <span className="font-medium text-charcoal">{task.task_name}</span>
                     </div>
                     <div className="flex items-center gap-2 bx-tabular">
                       <span className="text-charcoal/80">
-                        Plan: <strong>{task.plannedDurationDays}d</strong>
+                        Plan: <strong>{task.planned_duration_days}d</strong>
                       </span>
                       <span className="text-charcoal/80">
                         Actual:{' '}
                         <strong>
-                          {task.actualDurationDays !== null ? `${task.actualDurationDays}d` : 'In progress'}
+                          {task.actual_duration_days !== null
+                            ? `${task.actual_duration_days}d`
+                            : 'In progress'}
                         </strong>
                       </span>
                       {variance !== null ? (
@@ -112,7 +121,7 @@ export function TaskTimelineCard({ selectedProjectId, tasks }: TaskTimelineCardP
                       </span>
                       <div className="h-2 flex-1 rounded-xs bg-sand/70">
                         <div
-                          className="h-full rounded-xs bg-editorial-blue"
+                          className="h-full rounded-xs bg-secondary"
                           style={{ width: `${plannedPct}%` }}
                         />
                       </div>

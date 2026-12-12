@@ -20,7 +20,7 @@ export function ConstructionWeatherGuide() {
           {CONSTRUCTION_WEATHER_GUIDANCE.map((item) => (
             <div
               key={item.activity}
-              className="flex flex-col justify-between rounded-sm border border-border-neutral bg-ivory/50 p-3.5"
+              className="flex flex-col justify-between rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3.5 backdrop-blur-sm"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
@@ -33,14 +33,14 @@ export function ConstructionWeatherGuide() {
                   {item.rainTriggerNote}
                 </p>
               </div>
-              <p className="mt-3 border-t border-border-neutral pt-2 text-[11px] font-medium text-editorial-blue">
+              <p className="mt-3 border-t border-[var(--bx-glass-divider)] pt-2 text-[11px] font-medium text-editorial-blue">
                 {item.advisoryAction}
               </p>
             </div>
           ))}
         </div>
 
-        <div className="flex items-start gap-2.5 rounded-sm border border-border-neutral bg-sand/55 p-3 text-xs text-charcoal">
+        <div className="flex items-start gap-2.5 rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 text-xs text-charcoal backdrop-blur-sm">
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-coral" aria-hidden="true" />
           <p>
             <strong className="text-editorial-blue">Disclaimer:</strong> These rules summarize

@@ -8,7 +8,12 @@ and clearly displays the predicted actual duration in days.
 
 import os
 import joblib
-import pandas as pd
+import numpy as np
+
+try:
+    import pandas as pd
+except Exception:
+    pd = None  # Fall back to NumPy array input if pandas native extensions cannot load
 
 from config import (
     CONTRACTORS,
@@ -60,8 +65,11 @@ def predict_duration(
         "complexity_level": complexity_level,
     }
 
-    # Build a 1-row DataFrame with the exact FEATURES column names and order
-    X_input = pd.DataFrame([input_row])[FEATURES]
+    # Build a 1-row input matching the exact FEATURES order
+    if pd is not None:
+        X_input = pd.DataFrame([input_row])[FEATURES]
+    else:
+        X_input = np.array([[float(input_row[col]) for col in FEATURES]], dtype=float)
     predicted_days = float(model.predict(X_input)[0])
     return round(predicted_days, 1)
 

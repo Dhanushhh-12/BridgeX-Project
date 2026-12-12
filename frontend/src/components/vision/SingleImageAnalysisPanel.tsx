@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { Camera, CheckCircle2, Info, Lock } from 'lucide-react'
 import {
   Bar,
@@ -9,9 +9,15 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { SEGFORMER_MODEL_INFO } from '../../data/cvMetadata'
 import { useObjectUrl } from '../../hooks/useObjectUrl'
-import { ApiClientError, postAnalyzeImage } from '../../services/apiClient'
+import {
+  CHART_AXIS_TICK,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../../lib/theme'
+import { ApiClientError, postAnalyzeImage, toUserErrorMessage } from '../../services/apiClient'
 import type { AnalyzeImageResponse, DetectedClassRow } from '../../types/api'
 import {
   Badge,
@@ -95,40 +101,43 @@ export function SingleImageAnalysisPanel({
       setState({
         status: 'error',
         data: null,
-        error: err instanceof Error ? err.message : 'Failed to analyze uploaded image.',
+        error: toUserErrorMessage(err, 'Failed to analyze uploaded image.'),
         errorCode: code,
       })
     }
   }
 
-  const classColumns: TableColumn<DetectedClassRow>[] = [
-    {
-      key: 'id',
-      header: 'ADE20K ID',
-      render: (row) => <span className="font-mono text-xs">{row.predicted_class_id}</span>,
-    },
-    {
-      key: 'name',
-      header: 'Detected Class Label',
-      render: (row) => (
-        <span className="font-semibold text-editorial-blue">{row.predicted_class_name}</span>
-      ),
-    },
-    {
-      key: 'pixels',
-      header: 'Pixel Count',
-      align: 'right',
-      render: (row) => <span className="font-mono text-xs">{row.pixel_count.toLocaleString()}</span>,
-    },
-    {
-      key: 'share',
-      header: 'Image Pixel Share',
-      align: 'right',
-      render: (row) => (
-        <Badge variant="neutral">{row.percentage_of_image_pixels.toFixed(2)}%</Badge>
-      ),
-    },
-  ]
+  const classColumns: TableColumn<DetectedClassRow>[] = useMemo(
+    () => [
+      {
+        key: 'id',
+        header: 'ADE20K ID',
+        render: (row) => <span className="font-mono text-xs">{row.predicted_class_id}</span>,
+      },
+      {
+        key: 'name',
+        header: 'Detected Class Label',
+        render: (row) => (
+          <span className="font-semibold text-editorial-blue">{row.predicted_class_name}</span>
+        ),
+      },
+      {
+        key: 'pixels',
+        header: 'Pixel Count',
+        align: 'right',
+        render: (row) => <span className="font-mono text-xs">{row.pixel_count.toLocaleString()}</span>,
+      },
+      {
+        key: 'share',
+        header: 'Image Pixel Share',
+        align: 'right',
+        render: (row) => (
+          <Badge variant="neutral">{row.percentage_of_image_pixels.toFixed(2)}%</Badge>
+        ),
+      },
+    ],
+    [],
+  )
 
   return (
     <div className="space-y-6">
@@ -137,8 +146,7 @@ export function SingleImageAnalysisPanel({
           <div>
             <CardTitle>Single-Image Semantic Segmentation</CardTitle>
             <CardDescription>
-              Uploads a site photograph to <code>POST /analyze-image</code> for{' '}
-              <code>{SEGFORMER_MODEL_INFO.checkpoint}</code> classification.
+              Analyze a construction site photograph with local ADE20K scene classification.
             </CardDescription>
           </div>
           <Badge variant="info">ADE20K Pretrained</Badge>
@@ -206,12 +214,12 @@ export function SingleImageAnalysisPanel({
         <ErrorState
           title={
             state.errorCode === 503
-              ? 'Computer Vision Model Unavailable (HTTP 503)'
+              ? 'Computer Vision Model Unavailable'
               : state.errorCode === 413
                 ? 'Uploaded Image Exceeds 10 MB Limit'
                 : 'Image Analysis Failed'
           }
-          message={state.error ?? 'Could not complete /analyze-image request.'}
+          message={state.error ?? 'Could not complete image analysis right now. Please retry.'}
         />
       )}
 
@@ -236,42 +244,41 @@ export function SingleImageAnalysisPanel({
 
             <CardContent className="space-y-5">
               <div className="grid gap-4 lg:grid-cols-2">
-                <div className="rounded-sm border border-border-neutral bg-ivory/40 p-3">
+                <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
                   <p className="bx-label mb-2">Original Uploaded Image</p>
                   {previewUrl ? (
                     <img
                       src={previewUrl}
                       alt={`Original ${state.data.original_filename}`}
-                      className="max-h-72 w-full rounded-xs border border-border-neutral object-contain bg-surface"
+                      className="max-h-72 w-full rounded-[8px] border border-[var(--bx-glass-border)] object-contain bg-[var(--bx-glass-card)]"
                     />
                   ) : (
                     <EmptyState title="Preview cleared" description="Original preview unavailable." />
                   )}
                 </div>
 
-                <div className="flex flex-col justify-between rounded-sm border border-border-neutral bg-sand/40 p-4">
+                <div className="flex flex-col justify-between rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-4 backdrop-blur-sm">
                   <div className="space-y-2">
                     <p className="bx-label">Generated Segmentation Mask Artifact</p>
                     <div className="flex items-start gap-2.5 text-xs text-charcoal">
                       <Lock className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
                       <p className="leading-relaxed">
-                        SegFormer generated a colored mask PNG on the server under reference{' '}
-                        <code>{state.data.result_id}</code>. For security (no server filesystem path
-                        exposure) and because <code>api.py</code> does not yet include an image-mask
-                        download route, mask PNG previews are summarized via detected class pixel
-                        distributions below until a media-serving route is added.
+                        SegFormer generated a colored segmentation mask under reference{' '}
+                        <code>{state.data.result_id}</code>. For security (keeping server storage
+                        paths private), mask image binaries are withheld and detected class pixel
+                        distributions are summarized directly below.
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                    <div className="rounded-xs border border-border-neutral bg-surface p-2.5">
+                    <div className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] p-2.5">
                       <span className="bx-label">Original Size</span>
                       <p className="mt-1 font-mono font-semibold text-editorial-blue">
                         {state.data.dimensions.width}×{state.data.dimensions.height}
                       </p>
                     </div>
-                    <div className="rounded-xs border border-border-neutral bg-surface p-2.5">
+                    <div className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] p-2.5">
                       <span className="bx-label">Detected Labels</span>
                       <p className="mt-1 font-mono font-semibold text-editorial-blue">
                         {state.data.detected_classes_count} ADE20K classes
@@ -289,24 +296,21 @@ export function SingleImageAnalysisPanel({
                       layout="vertical"
                       margin={{ top: 4, right: 24, left: 20, bottom: 4 }}
                     >
-                      <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" horizontal={false} />
-                      <XAxis type="number" domain={[0, 100]} unit="%" tick={{ fill: '#292D32', fontSize: 11 }} />
+                      <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" horizontal={false} />
+                      <XAxis type="number" domain={[0, 100]} unit="%" tick={CHART_AXIS_TICK} />
                       <YAxis
                         type="category"
                         dataKey="predicted_class_name"
                         width={110}
-                        tick={{ fill: '#183153', fontSize: 11, fontWeight: 500 }}
+                        tick={{ fill: '#7c8798', fontSize: 11, fontWeight: 500 }}
                       />
                       <Tooltip
                         formatter={(v) => [`${Number(v ?? 0).toFixed(2)}%`, 'Pixel Share']}
-                        contentStyle={{
-                          backgroundColor: '#FFFFFF',
-                          borderColor: '#DED7CB',
-                          borderRadius: '4px',
-                          fontSize: '12px',
-                        }}
+                        contentStyle={CHART_TOOLTIP_STYLE}
+                        itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                        labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                       />
-                      <Bar dataKey="percentage_of_image_pixels" fill="#183153" radius={[0, 2, 2, 0]} />
+                      <Bar dataKey="percentage_of_image_pixels" fill="#4680ff" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

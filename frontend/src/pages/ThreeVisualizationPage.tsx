@@ -53,7 +53,7 @@ import {
   Select,
 } from '../components/ui'
 import { useReducedMotion } from '../hooks/useReducedMotion'
-import { getBackendProjectDetail, getBackendProjects } from '../services/apiClient'
+import { getBackendProjectDetail, getBackendProjects, toUserErrorMessage } from '../services/apiClient'
 import type { BackendTaskRecord, ManagedProjectRecord } from '../types/api'
 import { partitionProjectsByCoordinates } from '../utils/geoValidation'
 
@@ -141,7 +141,7 @@ export function ThreeVisualizationPage() {
         setProjectsState({
           status: 'error',
           projects: [],
-          error: err instanceof Error ? err.message : 'Unable to fetch projects from FastAPI.',
+          error: toUserErrorMessage(err, 'Unable to load projects right now.'),
         })
       })
 
@@ -318,7 +318,7 @@ export function ThreeVisualizationPage() {
       <PageHeader
         eyebrow="Core Workspace"
         title="3D Infrastructure Digital Twin"
-        description="Interactive Three.js procedural structural twin and corridor coordinate globe synchronized with SQLite project and construction task records."
+        description="Interactive Three.js procedural structural twin and corridor coordinate globe synchronized with saved project and construction task records."
         breadcrumbs={[{ label: '3D Digital Twin' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -363,9 +363,9 @@ export function ThreeVisualizationPage() {
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue sm:mt-0" aria-hidden="true" />
           <span>
             <strong>Illustrative Procedural 3D Geometry:</strong> Structural spans adapt to{' '}
-            <code>project_type</code> while progress shading and risk badges reflect persisted SQLite
-            rows from <code>GET /api/v1/projects</code>. Stages without logged task rows transparently
-            derive fill from overall project completion.
+            project type while progress shading and risk badges reflect saved workspace project
+            records. Stages without logged task rows transparently derive fill from overall project
+            completion.
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -380,7 +380,7 @@ export function ThreeVisualizationPage() {
       {projectsState.status === 'error' && (
         <ErrorState
           title="Unable to Load Infrastructure Portfolio"
-          message={projectsState.error || 'FastAPI /api/v1/projects did not respond.'}
+          message={projectsState.error || 'Could not load infrastructure project records right now.'}
           action={
             <Button type="button" size="sm" onClick={() => setReloadNonce((n) => n + 1)}>
               Retry Connection
@@ -395,7 +395,7 @@ export function ThreeVisualizationPage() {
           <div className="grid gap-3 md:grid-cols-12 md:items-end">
             <div className="md:col-span-5">
               <Select
-                label="Active Infrastructure Project (SQLite)"
+                label="Active Infrastructure Project"
                 value={selectedProjectCode}
                 onChange={(e) => setSelectedProjectCode(e.target.value)}
                 options={projectOptions}
@@ -413,11 +413,10 @@ export function ThreeVisualizationPage() {
                   type="button"
                   onClick={() => handleModeSwitch('infrastructure')}
                   aria-pressed={sceneMode === 'infrastructure'}
-                  className={`inline-flex items-center gap-1.5 rounded-xs px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    sceneMode === 'infrastructure'
-                      ? 'bg-editorial-blue text-surface'
-                      : 'text-editorial-blue hover:bg-sand'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-xs px-3 py-1.5 text-xs font-semibold transition-colors ${sceneMode === 'infrastructure'
+                    ? 'bg-[#242424] text-[#FFFFFF]'
+                    : 'text-[#242424] hover:bg-[#E8E8E8]'
+                    }`}
                 >
                   <Box className="h-3.5 w-3.5" aria-hidden="true" />
                   Structural Twin
@@ -426,11 +425,10 @@ export function ThreeVisualizationPage() {
                   type="button"
                   onClick={() => handleModeSwitch('globe')}
                   aria-pressed={sceneMode === 'globe'}
-                  className={`inline-flex items-center gap-1.5 rounded-xs px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    sceneMode === 'globe'
-                      ? 'bg-editorial-blue text-surface'
-                      : 'text-editorial-blue hover:bg-sand'
-                  }`}
+                  className={`inline-flex items-center gap-1.5 rounded-xs px-3 py-1.5 text-xs font-semibold transition-colors ${sceneMode === 'globe'
+                    ? 'bg-[#242424] text-[#FFFFFF]'
+                    : 'text-[#242424] hover:bg-[#E8E8E8]'
+                    }`}
                 >
                   <Globe className="h-3.5 w-3.5" aria-hidden="true" />
                   Corridor Globe ({globeProjects.length})
@@ -465,223 +463,222 @@ export function ThreeVisualizationPage() {
             />
           ) : (
             <div ref={viewportShellRef}>
-            <Card
-              className="flex flex-col overflow-hidden border-border-neutral bg-surface"
-            >
-              <CardHeader className="border-b border-border-neutral pb-3">
-                <div className="min-w-0">
-                  <CardTitle className="flex items-center gap-2">
-                    <Compass className="h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
-                    <span className="truncate">
+              <Card
+                className="flex flex-col overflow-hidden"
+              >
+                <CardHeader className="border-b border-[var(--bx-glass-divider)] pb-3">
+                  <div className="min-w-0">
+                    <CardTitle className="flex items-center gap-2">
+                      <Compass className="h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
+                      <span className="truncate">
+                        {sceneMode === 'infrastructure'
+                          ? selectedProject
+                            ? `${selectedProject.project_code} · ${selectedProject.project_type} 3D Twin`
+                            : 'Procedural Bridge Structural Twin'
+                          : '3D Infrastructure Corridor Globe'}
+                      </span>
+                    </CardTitle>
+                    <CardDescription>
                       {sceneMode === 'infrastructure'
-                        ? selectedProject
-                          ? `${selectedProject.project_code} · ${selectedProject.project_type} 3D Twin`
-                          : 'Procedural Bridge Structural Twin'
-                        : '3D Infrastructure Corridor Globe'}
-                    </span>
-                  </CardTitle>
-                  <CardDescription>
-                    {sceneMode === 'infrastructure'
-                      ? 'Drag to orbit, scroll to zoom, click any bridge zone, or use Arrow keys / + - / R / keys 1–8.'
-                      : 'Click any coordinate beacon on the globe to inspect project details and switch the structural twin.'}
-                  </CardDescription>
-                </div>
+                        ? 'Drag to orbit, scroll to zoom, click any bridge zone, or use Arrow keys / + - / R / keys 1–8.'
+                        : 'Click any coordinate beacon on the globe to inspect project details and switch the structural twin.'}
+                    </CardDescription>
+                  </div>
 
-                {/* Camera Action Controls */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => handleCameraStep('zoomIn')}
-                    aria-label="Zoom in 3D view"
-                    title="Zoom In (+)"
-                  >
-                    <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => handleCameraStep('zoomOut')}
-                    aria-label="Zoom out 3D view"
-                    title="Zoom Out (-)"
-                  >
-                    <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => issueCameraPreset('overview')}
-                    aria-label="Reset 3D camera view"
-                    title="Reset Camera (R)"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">Reset</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={autoRotate && !reducedMotion ? 'primary' : 'secondary'}
-                    size="sm"
-                    disabled={reducedMotion}
-                    onClick={() => setAutoRotate((prev) => !prev)}
-                    aria-pressed={autoRotate && !reducedMotion}
-                    title={
-                      reducedMotion
-                        ? 'Auto-orbit disabled by prefers-reduced-motion'
-                        : 'Toggle controlled auto-orbit'
-                    }
-                  >
-                    {autoRotate && !reducedMotion ? (
-                      <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    <span className="hidden sm:inline">Orbit</span>
-                  </Button>
-                  {typeof document !== 'undefined' && document.fullscreenEnabled && (
+                  {/* Camera Action Controls */}
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
-                      onClick={handleToggleFullscreen}
-                      aria-label={isFullscreen ? 'Exit fullscreen 3D view' : 'Enter fullscreen 3D view'}
-                      title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+                      onClick={() => handleCameraStep('zoomIn')}
+                      aria-label="Zoom in 3D view"
+                      title="Zoom In (+)"
                     >
-                      {isFullscreen ? (
-                        <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
+                      <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
                     </Button>
-                  )}
-                </div>
-              </CardHeader>
-
-              {/* Camera Presets Bar (Structural mode) */}
-              {sceneMode === 'infrastructure' && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-neutral bg-ivory/70 px-4 py-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="bx-label mr-1">Camera Presets:</span>
-                    {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
-                      <button
-                        key={key}
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => handleCameraStep('zoomOut')}
+                      aria-label="Zoom out 3D view"
+                      title="Zoom Out (-)"
+                    >
+                      <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => issueCameraPreset('overview')}
+                      aria-label="Reset 3D camera view"
+                      title="Reset Camera (R)"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">Reset</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={autoRotate && !reducedMotion ? 'primary' : 'secondary'}
+                      size="sm"
+                      disabled={reducedMotion}
+                      onClick={() => setAutoRotate((prev) => !prev)}
+                      aria-pressed={autoRotate && !reducedMotion}
+                      title={
+                        reducedMotion
+                          ? 'Auto-orbit disabled by prefers-reduced-motion'
+                          : 'Toggle controlled auto-orbit'
+                      }
+                    >
+                      {autoRotate && !reducedMotion ? (
+                        <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span className="hidden sm:inline">Orbit</span>
+                    </Button>
+                    {typeof document !== 'undefined' && document.fullscreenEnabled && (
+                      <Button
                         type="button"
-                        onClick={() => issueCameraPreset(key)}
-                        className="rounded-xs border border-border-neutral bg-surface px-2.5 py-1 text-[11px] font-medium text-editorial-blue hover:bg-sand"
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleToggleFullscreen}
+                        aria-label={isFullscreen ? 'Exit fullscreen 3D view' : 'Enter fullscreen 3D view'}
+                        title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
                       >
-                        {CAMERA_PRESETS[key].label}
-                      </button>
-                    ))}
+                        {isFullscreen ? (
+                          <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
+                      </Button>
+                    )}
                   </div>
-                  {hoveredZoneId && zonesById[hoveredZoneId] && (
-                    <span className="font-medium text-editorial-blue">
-                      Hover: {zonesById[hoveredZoneId].stageName} (
-                      {zonesById[hoveredZoneId].progressPct}%)
-                    </span>
-                  )}
-                </div>
-              )}
+                </CardHeader>
 
-              {/* Interactive WebGL Canvas Region */}
-              <div
-                tabIndex={0}
-                role="region"
-                aria-label={
-                  sceneMode === 'infrastructure'
-                    ? 'Interactive 3D infrastructure visualization viewport. Use arrow keys to rotate or zoom, plus and minus to zoom, R to reset, and number keys 1 through 8 to inspect construction stages.'
-                    : 'Interactive 3D project corridor globe. Use arrow keys to rotate or zoom, R to reset.'
-                }
-                onKeyDown={handleViewportKeyDown}
-                className={`relative w-full bg-ivory focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-editorial-blue ${
-                  isFullscreen ? 'h-[75vh]' : 'h-[320px] sm:h-[420px] lg:h-[500px]'
-                }`}
-              >
-                <WebGLErrorBoundary
-                  fallback={(errReason) => (
-                    <div className="h-full overflow-y-auto p-3">
-                      <WebGLFallback
-                        reason={errReason}
-                        project={selectedProject}
-                        zones={resolvedZones}
-                        selectedZoneId={selectedZoneId}
-                        onSelectZone={(id) => setSelectedZoneId(id)}
-                        projectsWithCoords={globeProjects}
-                        onSelectProject={(code) => setSelectedProjectCode(code)}
-                      />
+                {/* Camera Presets Bar (Structural mode) */}
+                {sceneMode === 'infrastructure' && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--bx-glass-divider)] bg-[var(--bx-glass-card-subtle)] px-4 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="bx-label mr-1">Camera Presets:</span>
+                      {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => issueCameraPreset(key)}
+                          className="rounded-[6px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-2.5 py-1 text-[11px] font-medium text-editorial-blue transition-colors hover:bg-[var(--bx-glass-hover)]"
+                        >
+                          {CAMERA_PRESETS[key].label}
+                        </button>
+                      ))}
                     </div>
-                  )}
+                    {hoveredZoneId && zonesById[hoveredZoneId] && (
+                      <span className="font-medium text-editorial-blue">
+                        Hover: {zonesById[hoveredZoneId].stageName} (
+                        {zonesById[hoveredZoneId].progressPct}%)
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Interactive WebGL Canvas Region */}
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label={
+                    sceneMode === 'infrastructure'
+                      ? 'Interactive 3D infrastructure visualization viewport. Use arrow keys to rotate or zoom, plus and minus to zoom, R to reset, and number keys 1 through 8 to inspect construction stages.'
+                      : 'Interactive 3D project corridor globe. Use arrow keys to rotate or zoom, R to reset.'
+                  }
+                  onKeyDown={handleViewportKeyDown}
+                  className={`relative w-full bg-ivory focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-editorial-blue ${isFullscreen ? 'h-[75vh]' : 'h-[320px] sm:h-[420px] lg:h-[500px]'
+                    }`}
                 >
-                  <Suspense
-                    fallback={
-                      <div className="flex h-full items-center justify-center">
-                        <LoadingIndicator label="Initializing 3D WebGL scene..." />
+                  <WebGLErrorBoundary
+                    fallback={(errReason) => (
+                      <div className="h-full overflow-y-auto p-3">
+                        <WebGLFallback
+                          reason={errReason}
+                          project={selectedProject}
+                          zones={resolvedZones}
+                          selectedZoneId={selectedZoneId}
+                          onSelectZone={(id) => setSelectedZoneId(id)}
+                          projectsWithCoords={globeProjects}
+                          onSelectProject={(code) => setSelectedProjectCode(code)}
+                        />
                       </div>
-                    }
+                    )}
                   >
-                    <LazyInfrastructureCanvas
-                      mode={sceneMode}
-                      projectType={selectedProject?.project_type ?? 'Arch Bridge'}
-                      zonesById={zonesById}
-                      selectedZoneId={selectedZoneId}
-                      hoveredZoneId={hoveredZoneId}
-                      onSelectZone={(id) => setSelectedZoneId(id)}
-                      onHoverZone={(id) => setHoveredZoneId(id)}
-                      globeProjects={globeProjects}
-                      selectedProjectCode={selectedProjectCode || null}
-                      onSelectProject={(code) => setSelectedProjectCode(code)}
-                      autoRotate={autoRotate}
-                      cameraCommand={cameraCommand}
-                      isMobile={isMobile}
-                      onWebGLContextLost={(reason) => {
-                        setForce2DFallback(true)
-                        setFallbackReason(reason)
-                      }}
-                    />
-                  </Suspense>
-                </WebGLErrorBoundary>
+                    <Suspense
+                      fallback={
+                        <div className="flex h-full items-center justify-center">
+                          <LoadingIndicator label="Initializing 3D WebGL scene..." />
+                        </div>
+                      }
+                    >
+                      <LazyInfrastructureCanvas
+                        mode={sceneMode}
+                        projectType={selectedProject?.project_type ?? 'Arch Bridge'}
+                        zonesById={zonesById}
+                        selectedZoneId={selectedZoneId}
+                        hoveredZoneId={hoveredZoneId}
+                        onSelectZone={(id) => setSelectedZoneId(id)}
+                        onHoverZone={(id) => setHoveredZoneId(id)}
+                        globeProjects={globeProjects}
+                        selectedProjectCode={selectedProjectCode || null}
+                        onSelectProject={(code) => setSelectedProjectCode(code)}
+                        autoRotate={autoRotate}
+                        cameraCommand={cameraCommand}
+                        isMobile={isMobile}
+                        onWebGLContextLost={(reason) => {
+                          setForce2DFallback(true)
+                          setFallbackReason(reason)
+                        }}
+                      />
+                    </Suspense>
+                  </WebGLErrorBoundary>
 
-                {/* Non-intrusive HUD Overlay inside 3D Frame */}
-                <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2">
-                  <div className="pointer-events-auto rounded-sm border border-border-neutral bg-surface/92 px-3 py-1.5 text-[11px] text-charcoal shadow-xs backdrop-blur-xs">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-full bg-sage" aria-hidden="true" />
-                        Completed
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full bg-editorial-blue"
-                          aria-hidden="true"
-                        />
-                        In Progress
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-full bg-coral" aria-hidden="true" />
-                        At Risk / Delayed
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full border border-border-neutral bg-sand"
-                          aria-hidden="true"
-                        />
-                        Pending
-                      </span>
+                  {/* Non-intrusive HUD Overlay inside 3D Frame */}
+                  <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2">
+                    <div className="pointer-events-auto rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-modal)] px-3 py-1.5 text-[11px] text-charcoal shadow-[var(--bx-shadow-glass)] backdrop-blur-md">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2.5 w-2.5 rounded-full bg-status-success" aria-hidden="true" />
+                          Completed
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full bg-secondary"
+                            aria-hidden="true"
+                          />
+                          In Progress
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2.5 w-2.5 rounded-full bg-status-danger" aria-hidden="true" />
+                          At Risk / Delayed
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full border border-border-neutral bg-sand"
+                            aria-hidden="true"
+                          />
+                          Pending
+                        </span>
+                      </div>
                     </div>
+
+                    {selectedProject && (
+                      <div className="pointer-events-none rounded-sm border border-[#242424] bg-[#242424] px-3 py-1.5 text-[11px] font-medium text-[#FFFFFF] shadow-xs">
+                        {selectedProject.project_code} · {selectedProject.location} ·{' '}
+                        <span className="bx-tabular font-mono">
+                          {selectedProject.actual_progress_pct}%
+                        </span>
+                      </div>
+                    )}
                   </div>
-
-                  {selectedProject && (
-                    <div className="pointer-events-none rounded-sm border border-border-neutral bg-editorial-blue/92 px-3 py-1.5 text-[11px] font-medium text-surface shadow-xs">
-                      {selectedProject.project_code} · {selectedProject.location} ·{' '}
-                      <span className="bx-tabular font-mono">
-                        {selectedProject.actual_progress_pct}%
-                      </span>
-                    </div>
-                  )}
                 </div>
-              </div>
-            </Card>
+              </Card>
             </div>
           )}
         </div>

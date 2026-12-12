@@ -10,16 +10,19 @@ export interface CardProps extends HTMLAttributes<HTMLElement> {
 }
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
-  default: 'bg-surface border-border-neutral',
-  sand: 'bg-sand/65 border-border-neutral',
-  ivory: 'bg-ivory border-border-neutral',
+  default:
+    'bg-[var(--bx-glass-card)] border-[var(--bx-glass-border)] shadow-[var(--bx-shadow-glass)] backdrop-blur-md',
+  sand:
+    'bg-[var(--bx-glass-card-subtle)] border-[var(--bx-glass-border)] shadow-[var(--bx-shadow-glass)] backdrop-blur-sm',
+  ivory:
+    'bg-[var(--bx-glass-card)] border-[var(--bx-glass-border)] shadow-[var(--bx-shadow-glass)] backdrop-blur-md',
 }
 
 const PADDING_CLASSES = {
   none: '',
-  sm: 'p-3.5 sm:p-4',
-  md: 'p-4 sm:p-6',
-  lg: 'p-5 sm:p-8',
+  sm: 'p-4',
+  md: 'p-5 sm:p-6',
+  lg: 'p-6 sm:p-8',
 }
 
 export function Card({
@@ -32,7 +35,7 @@ export function Card({
   return (
     <section
       className={cn(
-        'min-w-0 rounded-sm border transition-[border-color,box-shadow] duration-150 hover:border-editorial-blue/30',
+        'min-w-0 rounded-[12px] border transition-[border-color,box-shadow,background-color] duration-200 hover:shadow-[var(--bx-shadow-glass-hover)]',
         VARIANT_CLASSES[variant],
         PADDING_CLASSES[padding],
         className,
@@ -51,7 +54,7 @@ export function CardHeader({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('flex flex-wrap items-start justify-between gap-3 border-b border-border-neutral pb-3.5', className)}
+      className={cn('flex flex-wrap items-center justify-between gap-3 border-b border-[var(--bx-glass-divider)] pb-4', className)}
       {...rest}
     >
       {children}
@@ -102,7 +105,7 @@ export function CardFooter({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={cn('mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-border-neutral pt-3.5', className)}
+      className={cn('mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--bx-glass-divider)] pt-3.5', className)}
       {...rest}
     >
       {children}

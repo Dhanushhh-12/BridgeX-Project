@@ -304,7 +304,7 @@ export function BridgeModel({
         )}
       </group>
 
-      {/* Stage 6: Bridge Decking (Main Structural Slab) */}
+      {/* Stage 6: Bridge Decking (Main Structural Slab + Cyan Wireframe Edge) */}
       <group {...bindInteractive('decking')}>
         <mesh position={[0, 2.16, 0]} castShadow receiveShadow>
           <boxGeometry args={[12.4, 0.24, 3.55]} />
@@ -313,8 +313,17 @@ export function BridgeModel({
             roughness={0.68}
             transparent={deckingZone.visualState === 'pending'}
             opacity={deckingZone.visualState === 'pending' ? 0.65 : 1}
-            emissive={DESIGN_PALETTE_HEX.blue}
+            emissive={DESIGN_PALETTE_HEX.coral}
             emissiveIntensity={highlightIntensity('decking')}
+          />
+        </mesh>
+        <mesh position={[0, 2.16, 0]}>
+          <boxGeometry args={[12.42, 0.25, 3.57]} />
+          <meshBasicMaterial
+            wireframe
+            color={DESIGN_PALETTE_HEX.coral}
+            transparent
+            opacity={0.22}
           />
         </mesh>
       </group>
@@ -336,7 +345,10 @@ export function BridgeModel({
         {[-4.5, -2.7, -0.9, 0.9, 2.7, 4.5].map((lx) => (
           <mesh key={lx} position={[lx, 2.36, 0]}>
             <boxGeometry args={[0.85, 0.015, 0.1]} />
-            <meshStandardMaterial color={DESIGN_PALETTE_HEX.ivory} roughness={0.5} />
+            <meshStandardMaterial
+              color={DESIGN_PALETTE_HEX.ivory}
+              roughness={0.5}
+            />
           </mesh>
         ))}
       </group>

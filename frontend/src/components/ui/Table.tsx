@@ -50,7 +50,7 @@ export function Table<T>({
 }: TableProps<T>) {
   if (isLoading) {
     return (
-      <div className={cn('rounded-sm border border-border-neutral bg-surface', className)}>
+      <div className={cn('rounded-[12px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] backdrop-blur-md shadow-[var(--bx-shadow-glass)]', className)}>
         <LoadingIndicator label="Loading table records..." />
       </div>
     )
@@ -58,7 +58,7 @@ export function Table<T>({
 
   if (data.length === 0) {
     return (
-      <div className={cn('rounded-sm border border-border-neutral bg-surface', className)}>
+      <div className={cn('rounded-[12px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] backdrop-blur-md shadow-[var(--bx-shadow-glass)]', className)}>
         <EmptyState title={emptyTitle} description={emptyDescription} />
       </div>
     )
@@ -67,14 +67,14 @@ export function Table<T>({
   return (
     <div
       className={cn(
-        'w-full max-w-full overflow-x-auto overscroll-x-contain rounded-sm border border-border-neutral bg-surface',
+        'w-full max-w-full overflow-x-auto overscroll-x-contain rounded-[12px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] shadow-[var(--bx-shadow-glass)] backdrop-blur-md',
         className,
       )}
     >
-      <table className="w-full min-w-[540px] border-collapse text-sm text-charcoal bx-tabular">
+      <table className="w-full min-w-[540px] border-collapse text-sm text-[var(--bx-black)] bx-tabular">
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
-          <tr className="border-b border-border-neutral bg-sand/75 text-editorial-blue">
+          <tr className="border-b border-[var(--bx-glass-divider)] bg-[var(--bx-glass-table-head)] text-[var(--bx-black)]">
             {columns.map((col) => {
               const isSorted = sortKey === col.key
               const alignClass = ALIGN_CLASSES[col.align ?? 'left']
@@ -103,20 +103,20 @@ export function Table<T>({
                       type="button"
                       onClick={() => onSortChange(col.key)}
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-xs hover:text-coral-hover',
-                        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-editorial-blue',
+                        'inline-flex items-center gap-1.5 rounded-[2px] hover:text-[#4680ff]',
+                        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4680ff]',
                         col.align === 'right' && 'flex-row-reverse',
                       )}
                     >
                       <span>{col.header}</span>
                       {isSorted ? (
                         sortDirection === 'asc' ? (
-                          <ArrowUp className="h-3.5 w-3.5 text-coral" aria-hidden="true" />
+                          <ArrowUp className="h-3.5 w-3.5 text-[#4680ff]" aria-hidden="true" />
                         ) : (
-                          <ArrowDown className="h-3.5 w-3.5 text-coral" aria-hidden="true" />
+                          <ArrowDown className="h-3.5 w-3.5 text-[#4680ff]" aria-hidden="true" />
                         )
                       ) : (
-                        <ArrowUpDown className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
+                        <ArrowUpDown className="h-3.5 w-3.5 text-[var(--bx-muted)]" aria-hidden="true" />
                       )}
                     </button>
                   ) : (
@@ -127,11 +127,11 @@ export function Table<T>({
             })}
           </tr>
         </thead>
-        <tbody className="divide-y divide-border-neutral">
+        <tbody className="divide-y divide-[var(--bx-glass-divider)] bg-transparent">
           {data.map((row, idx) => (
             <tr
               key={rowKey(row, idx)}
-              className="transition-colors duration-100 hover:bg-ivory/70"
+              className="transition-colors duration-150 hover:bg-[var(--bx-glass-hover)]"
             >
               {columns.map((col) => (
                 <td

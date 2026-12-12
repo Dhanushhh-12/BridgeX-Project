@@ -9,12 +9,10 @@ export function SceneEnvironment({ isMobile = false, showGrid = true }: SceneEnv
   return (
     <>
       <color attach="background" args={[DESIGN_PALETTE_HEX.ivory]} />
-      <fog attach="fog" args={[DESIGN_PALETTE_HEX.ivory, 26, 60]} />
+      <fog attach="fog" args={[DESIGN_PALETTE_HEX.ivory, 26, 62]} />
 
-      <hemisphereLight
-        args={[DESIGN_PALETTE_HEX.white, DESIGN_PALETTE_HEX.sand, 1.1]}
-      />
-      <ambientLight intensity={0.45} color={DESIGN_PALETTE_HEX.ivory} />
+      <hemisphereLight args={[DESIGN_PALETTE_HEX.ivory, DESIGN_PALETTE_HEX.sand, 1.15]} />
+      <ambientLight intensity={0.48} color={DESIGN_PALETTE_HEX.ivory} />
 
       <directionalLight
         position={[14, 18, 12]}
@@ -31,7 +29,7 @@ export function SceneEnvironment({ isMobile = false, showGrid = true }: SceneEnv
         shadow-camera-bottom={-14}
       />
 
-      <directionalLight position={[-12, 8, -10]} intensity={0.4} color="#D8E2EC" />
+      <directionalLight position={[-12, 8, -10]} intensity={0.45} color={DESIGN_PALETTE_HEX.sand} />
 
       {showGrid && (
         <gridHelper

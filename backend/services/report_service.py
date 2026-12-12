@@ -32,6 +32,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from backend.db.database import get_db_connection
 from config import CONTRACTORS, DATA_DIR, DATASET_PATH, MODEL_PATH, TASK_TYPES
 from predict import load_trained_model, predict_duration
 from weather import count_rainy_days, get_rainfall_forecast
@@ -185,15 +186,16 @@ REPORT_CATALOG: list[dict[str, Any]] = [
         "report_type": "executive_summary",
         "title": "Executive Project Summary (Per-Project DB)",
         "description": (
-            "Per-project executive dossier covering budgets, assigned project managers, "
-            "milestone schedules, and persisted site logs."
+            "Per-project executive dossier covering financial budgets, assigned cost ledgers, "
+            "and certified contract milestones."
         ),
         "available": False,
         "unavailable_reason": (
-            "Unavailable: Backend does not yet include a persisted projects database "
-            "(budgets, managers, and milestone dates do not exist in backend storage)."
+            "Unavailable: Project financial ledgers and budget cost tables are not tracked in "
+            "SQLite yet. Use Construction Progress, ML Prediction, Weather Risk, Computer Vision, "
+            "or Project Analytics reports instead."
         ),
-        "data_source": "Requires Backend Projects Database",
+        "data_source": "Requires Financial Ledger Schema",
         "supports_chart": False,
     },
 ]
@@ -250,6 +252,35 @@ def _read_csv_tasks(
     return rows
 
 
+def get_project_references() -> dict[str, dict[str, Any]]:
+    """Return valid report project references, merging persisted SQLite projects dynamically."""
+    merged: dict[str, dict[str, Any]] = {k: dict(v) for k, v in VALID_PROJECT_REFERENCES.items()}
+    try:
+        with get_db_connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT project_code, name, location, latitude, longitude, is_demo_reference
+                FROM projects
+                ORDER BY id ASC;
+                """
+            ).fetchall()
+        for row in rows:
+            code = str(row["project_code"])
+            existing = merged.get(code, {})
+            merged[code] = {
+                "project_id": code,
+                "name": str(row["name"]),
+                "location": str(row["location"]),
+                "latitude": float(row["latitude"]) if row["latitude"] is not None else existing.get("latitude"),
+                "longitude": float(row["longitude"]) if row["longitude"] is not None else existing.get("longitude"),
+                "is_demo_reference": bool(row["is_demo_reference"]),
+            }
+    except Exception:
+        # Preserve static fallback references cleanly if DB is unavailable
+        pass
+    return merged
+
+
 def validate_report_request(
     report_type: str,
     project_id: str = "ALL",
@@ -270,10 +301,11 @@ def validate_report_request(
             or f"Report type '{report_type}' is currently unavailable."
         )
 
+    project_refs = get_project_references()
     cleaned_pid = (project_id or "ALL").strip()
-    if cleaned_pid not in VALID_PROJECT_REFERENCES:
+    if cleaned_pid not in project_refs:
         raise ReportValidationError(
-            f"Unknown project_id '{cleaned_pid}'. Expected one of: {list(VALID_PROJECT_REFERENCES.keys())}"
+            f"Unknown project_id '{cleaned_pid}'. Expected one of: {list(project_refs.keys())}"
         )
 
     if task_type and task_type not in TASK_TYPES:
@@ -284,7 +316,7 @@ def validate_report_request(
             f"Unknown contractor '{contractor}'. Expected one of: {CONTRACTORS}"
         )
 
-    return catalog_entry, VALID_PROJECT_REFERENCES[cleaned_pid]
+    return catalog_entry, project_refs[cleaned_pid]
 
 
 def _build_construction_progress_report(
@@ -481,10 +513,17 @@ def _build_weather_risk_report(
     days: int,
     threshold_mm: float,
 ) -> dict[str, Any]:
+    lat = project_ref.get("latitude")
+    lon = project_ref.get("longitude")
+    if lat is None or lon is None:
+        raise ReportValidationError(
+            f"Project '{project_ref['project_id']}' does not have geographic coordinates configured for weather forecasts."
+        )
+
     try:
         dates, rainfall_amounts = get_rainfall_forecast(
-            latitude=project_ref["latitude"],
-            longitude=project_ref["longitude"],
+            latitude=float(lat),
+            longitude=float(lon),
             days=days,
         )
         rainy_days = count_rainy_days(rainfall_amounts, threshold_mm=threshold_mm)

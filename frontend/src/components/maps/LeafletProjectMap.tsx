@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import L from 'leaflet'
 import { CircleMarker, MapContainer, Popup, TileLayer, ZoomControl, useMap } from 'react-leaflet'
 import type { DemoProjectRecord } from '../../data/demoOverviewData'
+import { getThemePalette } from '../../lib/theme'
 import { Badge, Button, EmptyState } from '../ui'
 
 export interface ValidMapProject extends DemoProjectRecord {
@@ -22,9 +23,10 @@ const DEFAULT_CENTER: [number, number] = [17.05, 79.8]
 const DEFAULT_ZOOM = 7
 
 function getStatusColor(status: DemoProjectRecord['status']): string {
-  if (status === 'At Risk') return '#F0785F'
-  if (status === 'Completed') return '#8B9B91'
-  return '#183153'
+  const palette = getThemePalette()
+  if (status === 'At Risk') return palette.danger
+  if (status === 'Completed') return palette.success
+  return palette.orange
 }
 
 interface ViewportControllerProps {
@@ -131,7 +133,7 @@ export function LeafletProjectMap({
               center={[project.latitude, project.longitude]}
               radius={isSelected ? 12 : 9}
               pathOptions={{
-                color: isSelected ? '#183153' : '#FFFFFF',
+                color: isSelected ? '#242424' : '#FFFFFF',
                 weight: isSelected ? 3 : 2,
                 fillColor: fill,
                 fillOpacity: 0.92,
@@ -171,17 +173,19 @@ export function LeafletProjectMap({
                       <strong>Manager:</strong> {project.manager ?? 'Not assigned (No DB)'}
                     </p>
                     <p>
-                      <strong>Progress (Demo):</strong> {project.actualProgressPct}% (Plan{' '}
+                      <strong>Progress:</strong> {project.actualProgressPct}% (Plan{' '}
                       {project.plannedProgressPct}%)
                     </p>
                     <p>
-                      <strong>Window (Demo):</strong> {project.startDate} &rarr;{' '}
+                      <strong>Window:</strong> {project.startDate} &rarr;{' '}
                       {project.expectedCompletion}
                     </p>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <Badge variant="warning">DEMO DATA</Badge>
+                    <Badge variant={project.id.startsWith('demo-') ? 'warning' : 'info'}>
+                      {project.id.startsWith('demo-') ? 'DEMO DATA' : 'DATABASE DATA'}
+                    </Badge>
                     <Link to={`/projects/${project.id}`}>
                       <Button size="sm" variant="secondary">
                         Project Details

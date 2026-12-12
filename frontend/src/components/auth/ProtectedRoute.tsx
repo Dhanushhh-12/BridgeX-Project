@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router-dom'
 import { ShieldAlert } from 'lucide-react'
 import { useAuth } from '../../context/useAuth'
 import type { UserRole } from '../../types/api'
-import { Button, Card, CardContent, LoadingIndicator } from '../ui'
+import { Button, Card, CardContent, LoadingIndicator, ParticlesComponent } from '../ui'
 
 export interface ProtectedRouteProps {
   children: ReactNode
@@ -16,8 +16,9 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
 
   if (status === 'initializing') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-ivory p-6">
-        <Card className="w-full max-w-md p-4">
+      <div className="relative flex min-h-screen items-center justify-center bg-ivory p-6">
+        <ParticlesComponent />
+        <Card className="relative z-10 w-full max-w-md p-4">
           <LoadingIndicator label="Verifying authenticated AI Bridge X session..." />
         </Card>
       </div>
@@ -42,14 +43,14 @@ export function ProtectedRoute({ children, allowedRoles }: ProtectedRouteProps) 
               </h2>
               <p className="text-xs leading-relaxed text-charcoal/80">
                 Your current role (<strong>{user.role_label}</strong>) does not have permission to
-                view this workspace module. Permissions are enforced on both the frontend navigation
-                and FastAPI backend.
+                view this workspace module. Permissions are enforced across both navigation and
+                platform access controls.
               </p>
             </div>
           </div>
 
           <div className="flex justify-end">
-            <Link to="/">
+            <Link to="/overview">
               <Button size="sm" variant="primary">
                 Return to Overview
               </Button>

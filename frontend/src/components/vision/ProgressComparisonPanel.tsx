@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { AlertTriangle, GitCompare, Info, Lock } from 'lucide-react'
 import { useObjectUrl } from '../../hooks/useObjectUrl'
-import { ApiClientError, postAnalyzeProgress } from '../../services/apiClient'
+import { ApiClientError, postAnalyzeProgress, toUserErrorMessage } from '../../services/apiClient'
 import type { AnalyzeProgressResponse, ClassShiftRow } from '../../types/api'
 import {
   Badge,
@@ -85,7 +85,7 @@ export function ProgressComparisonPanel({
       setState({
         status: 'error',
         data: null,
-        error: err instanceof Error ? err.message : 'Failed to run two-photo comparison.',
+        error: toUserErrorMessage(err, 'Failed to run two-photo comparison.'),
         errorCode: code,
       })
     }
@@ -128,8 +128,8 @@ export function ProgressComparisonPanel({
           <div>
             <CardTitle>Two-Photo Construction Image Comparison</CardTitle>
             <CardDescription>
-              Reuses <code>compare_images.py</code>, <code>compare_segmentation.py</code>, and{' '}
-              <code>progress_report.py</code> via <code>POST /analyze-progress</code>.
+              Compare baseline and current site photographs to inspect pixel changes and semantic
+              region shifts.
             </CardDescription>
           </div>
           <Badge variant="info">Visual Change Analysis</Badge>
@@ -200,7 +200,7 @@ export function ProgressComparisonPanel({
         <ErrorState
           title={
             state.errorCode === 503
-              ? 'Computer Vision Model Unavailable (HTTP 503)'
+              ? 'Computer Vision Model Unavailable'
               : 'Image Comparison Failed'
           }
           message={state.error ?? 'Unable to compare the two uploaded photographs.'}
@@ -227,7 +227,7 @@ export function ProgressComparisonPanel({
             <CardContent className="space-y-5">
               {/* Side-by-Side Uploaded Originals */}
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="rounded-sm border border-border-neutral bg-ivory/40 p-3">
+                <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
                   <p className="bx-label mb-2">
                     Earlier Photo — {state.data.previous_image.original_filename}
                   </p>
@@ -235,11 +235,11 @@ export function ProgressComparisonPanel({
                     <img
                       src={prevPreviewUrl}
                       alt={`Earlier photo ${state.data.previous_image.original_filename}`}
-                      className="max-h-64 w-full rounded-xs border border-border-neutral bg-surface object-contain"
+                      className="max-h-64 w-full rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] object-contain"
                     />
                   )}
                 </div>
-                <div className="rounded-sm border border-border-neutral bg-ivory/40 p-3">
+                <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
                   <p className="bx-label mb-2">
                     Current Photo — {state.data.current_image.original_filename}
                   </p>
@@ -247,7 +247,7 @@ export function ProgressComparisonPanel({
                     <img
                       src={currPreviewUrl}
                       alt={`Current photo ${state.data.current_image.original_filename}`}
-                      className="max-h-64 w-full rounded-xs border border-border-neutral bg-surface object-contain"
+                      className="max-h-64 w-full rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] object-contain"
                     />
                   )}
                 </div>
@@ -255,7 +255,7 @@ export function ProgressComparisonPanel({
 
               {/* Three-Way Distinction Cards (Section 5) */}
               <div className="grid gap-4 md:grid-cols-3">
-                <div className="rounded-sm border border-border-neutral bg-ivory/60 p-4">
+                <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-4 backdrop-blur-sm">
                   <p className="bx-label">1. Visual Pixel Analysis</p>
                   <p className="mt-1 text-xl font-semibold text-editorial-blue bx-tabular">
                     {state.data.ai_visual_observations.image_difference_score_pct.toFixed(2)}% Diff
@@ -268,7 +268,7 @@ export function ProgressComparisonPanel({
                   </p>
                 </div>
 
-                <div className="rounded-sm border border-border-neutral bg-ivory/60 p-4">
+                <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-4 backdrop-blur-sm">
                   <p className="bx-label">2. SegFormer Region Shifts</p>
                   <p className="mt-1 text-xl font-semibold text-editorial-blue bx-tabular">
                     {state.data.ai_visual_observations.semantic_region_change_pct.toFixed(2)}% Shift
@@ -279,7 +279,7 @@ export function ProgressComparisonPanel({
                   </p>
                 </div>
 
-                <div className="rounded-sm border border-coral bg-sand/45 p-4">
+                <div className="rounded-[10px] border border-coral/45 bg-[var(--bx-glass-card-subtle)] p-4 backdrop-blur-sm">
                   <p className="bx-label">3. Engineer-Verified Progress</p>
                   <p className="mt-1 text-xl font-semibold text-editorial-blue">
                     {state.data.engineer_verification.verified_completion_pct !== null
@@ -306,10 +306,9 @@ export function ProgressComparisonPanel({
                 <Lock className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
                 <p>
                   <strong className="text-editorial-blue">Generated Report Reference:</strong>{' '}
-                  CSV &amp; HTML comparison artifacts were saved server-side under ID{' '}
-                  <code>{state.data.result_id}</code>. To preview pixel-diff and semantic overlay
-                  PNG images directly inside the browser without exposing local disk paths, a safe
-                  media-serving GET endpoint is required on FastAPI.
+                  CSV and HTML comparison reports are saved securely under inspection ID{' '}
+                  <code>{state.data.result_id}</code>. Summary difference metrics and surface class
+                  shifts are shown directly in the panels above.
                 </p>
               </div>
 

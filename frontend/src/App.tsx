@@ -1,12 +1,15 @@
 import { MotionConfig } from 'motion/react'
 import { Suspense, lazy } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { ProtectedRoute } from './components/auth/ProtectedRoute'
 import { AppShell } from './components/layout'
 import { LoadingIndicator } from './components/ui'
 import { NAV_ITEMS } from './config/navigation'
 import { AuthProvider } from './context/AuthContext'
 
+const LandingPage = lazy(() =>
+  import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })),
+)
 const LoginPage = lazy(() =>
   import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })),
 )
@@ -75,6 +78,9 @@ export function App() {
       <BrowserRouter>
         <Suspense fallback={<LoadingIndicator label="Loading workspace module..." />}>
           <Routes>
+            <Route element={<AppShell />}>
+              <Route path="/" element={<LandingPage />} />
+            </Route>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
 
@@ -85,7 +91,8 @@ export function App() {
                 </ProtectedRoute>
               }
             >
-              <Route path="/" element={<ExecutiveOverviewPage />} />
+              <Route path="/overview" element={<ExecutiveOverviewPage />} />
+              <Route path="/dashboard" element={<Navigate to="/overview" replace />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:projectId" element={<ProjectDetailsPage />} />
               <Route path="/maps" element={<ProjectMapsPage />} />
@@ -108,6 +115,7 @@ export function App() {
               <Route path="/settings" element={<SettingsPage />} />
               {NAV_ITEMS.filter(
                 (item) =>
+                  item.path !== '/overview' &&
                   item.path !== '/' &&
                   item.path !== '/projects' &&
                   item.path !== '/maps' &&
@@ -120,7 +128,8 @@ export function App() {
                   item.path !== '/analytics' &&
                   item.path !== '/reports' &&
                   item.path !== '/users' &&
-                  item.path !== '/settings',
+                  item.path !== '/settings' &&
+                  item.path !== '/design-system',
               ).map((item) => (
                 <Route
                   key={item.id}

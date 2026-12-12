@@ -25,7 +25,7 @@ export function EmptyState({
       )}
     >
       <div
-        className="flex h-11 w-11 items-center justify-center rounded-sm border border-border-neutral bg-ivory text-editorial-blue"
+        className="flex h-11 w-11 items-center justify-center rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] text-editorial-blue backdrop-blur-sm"
         aria-hidden="true"
       >
         {icon ?? <FolderOpen className="h-5 w-5 text-sage" />}

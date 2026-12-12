@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Calendar, CloudRain, Clock, MapPin, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { getWeather, postPredict } from '../../services/apiClient'
-import type { PredictionResponse, WeatherResponse } from '../../types/api'
+import { getBackendProjectDetail, getWeather, postPredict, toUserErrorMessage } from '../../services/apiClient'
+import type { PredictionRequestPayload, PredictionResponse, WeatherResponse } from '../../types/api'
 import {
   Badge,
   Button,
@@ -41,54 +41,89 @@ export function ProjectMapInspectorCard({
     error: string | null
   }>({ status: 'idle', data: null, error: null })
 
+  const selectedId = project?.id ?? null
+  const selectedCode = project?.projectCode ?? null
+  const selectedLat = project?.latitude ?? null
+  const selectedLon = project?.longitude ?? null
+
   useEffect(() => {
-    if (!project) return
-    let cancelled = false
+    if (!selectedId || !selectedCode || selectedLat === null || selectedLon === null) return
+    const controller = new AbortController()
 
     Promise.resolve().then(() => {
-      if (!cancelled) {
+      if (!controller.signal.aborted) {
         setWeatherState({ status: 'loading', data: null, error: null })
         setMlState({ status: 'loading', data: null, error: null })
       }
     })
 
-    getWeather({
-      latitude: project.latitude,
-      longitude: project.longitude,
-      days: 7,
-      thresholdMm: 5.0,
-    })
+    getWeather(
+      {
+        latitude: selectedLat,
+        longitude: selectedLon,
+        days: 7,
+        thresholdMm: 5.0,
+      },
+      { signal: controller.signal },
+    )
       .then((data) => {
-        if (!cancelled) setWeatherState({ status: 'ready', data, error: null })
+        if (!controller.signal.aborted) setWeatherState({ status: 'ready', data, error: null })
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setWeatherState({
             status: 'error',
             data: null,
-            error: err instanceof Error ? err.message : 'Weather unavailable.',
+            error: toUserErrorMessage(err, 'Weather information could not be retrieved.'),
           })
         }
       })
 
-    postPredict(project.benchmarkTask)
-      .then((data) => {
-        if (!cancelled) setMlState({ status: 'ready', data, error: null })
+    getBackendProjectDetail(selectedCode, { signal: controller.signal })
+      .then((detail) => {
+        if (controller.signal.aborted) return
+        const task = detail.tasks[0]
+        if (!task) {
+          setMlState({ status: 'idle', data: null, error: null })
+          return
+        }
+        const taskPayload: PredictionRequestPayload = {
+          task_type: task.category,
+          contractor: task.contractor,
+          planned_duration: task.planned_duration_days,
+          crew_size: task.crew_size,
+          material_cost: task.material_cost,
+          weather_risk: task.weather_risk,
+          complexity_level: task.complexity_level,
+        }
+        postPredict(taskPayload, { signal: controller.signal })
+          .then((data) => {
+            if (!controller.signal.aborted) setMlState({ status: 'ready', data, error: null })
+          })
+          .catch((err) => {
+            if (!controller.signal.aborted) {
+              setMlState({
+                status: 'error',
+                data: null,
+                error: toUserErrorMessage(err, 'Delay forecast service is temporarily unavailable.'),
+              })
+            }
+          })
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setMlState({
             status: 'error',
             data: null,
-            error: err instanceof Error ? err.message : 'Prediction unavailable.',
+            error: toUserErrorMessage(err, 'Delay forecast service is temporarily unavailable.'),
           })
         }
       })
 
     return () => {
-      cancelled = true
+      controller.abort()
     }
-  }, [project])
+  }, [selectedId, selectedCode, selectedLat, selectedLon])
 
   if (!project) {
     return (
@@ -135,7 +170,9 @@ export function ProjectMapInspectorCard({
             >
               {project.status === 'At Risk' ? 'Attention Required' : project.status}
             </Badge>
-            <Badge variant="warning">DEMO DATA Site</Badge>
+            <Badge variant={project.id.startsWith('demo-') ? 'warning' : 'info'}>
+              {project.id.startsWith('demo-') ? 'DEMO DATA' : 'DATABASE DATA'}
+            </Badge>
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -146,7 +183,7 @@ export function ProjectMapInspectorCard({
               </p>
             </div>
             <div className="rounded-sm border border-border-neutral bg-ivory/60 p-2.5">
-              <p className="bx-label">Progress (Demo)</p>
+              <p className="bx-label">Progress</p>
               <p className="mt-1 font-semibold text-editorial-blue bx-tabular">
                 {project.actualProgressPct}% (Plan {project.plannedProgressPct}%)
               </p>
@@ -171,7 +208,7 @@ export function ProjectMapInspectorCard({
                 Live 7-Day Site Weather
               </span>
               <Badge variant={weatherState.status === 'ready' ? 'info' : 'neutral'}>
-                GET /weather
+                LIVE API DATA
               </Badge>
             </div>
             {weatherState.status === 'loading' && (
@@ -197,7 +234,7 @@ export function ProjectMapInspectorCard({
                 Benchmark ML Duration
               </span>
               <Badge variant={mlState.status === 'ready' ? 'info' : 'neutral'}>
-                POST /predict
+                ML PREDICTION
               </Badge>
             </div>
             {mlState.status === 'loading' && (
@@ -208,11 +245,10 @@ export function ProjectMapInspectorCard({
             )}
             {mlState.status === 'ready' && mlState.data && (
               <p className="font-mono text-charcoal">
-                {project.benchmarkTask.task_type}:{' '}
                 <strong className="text-coral">
                   {mlState.data.predicted_value.toFixed(1)} {mlState.data.units}
-                </strong>{' '}
-                (Plan {project.benchmarkTask.planned_duration}d)
+                </strong>
+                {' '}for the linked project task benchmark
               </p>
             )}
           </div>

@@ -32,7 +32,7 @@ export interface DemoProjectRecord {
   actualProgressPct: number
   latitude: number
   longitude: number
-  benchmarkTask: PredictionRequestPayload
+  benchmarkTask: PredictionRequestPayload | null
 }
 
 export interface DemoActivityRecord {

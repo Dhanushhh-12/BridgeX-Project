@@ -66,15 +66,112 @@ export class ApiClientError extends Error {
   }
 }
 
+const TECHNICAL_ERROR_PATTERN =
+  /fastapi|uvicorn|sqlite|operationalerror|integrityerror|constraint\s+failed|traceback|internal server error|pydantic|value_error|typeerror|keyerror|attributeerror|indexerror|permissionerror|filenotfounderror|jsondecodeerror|axioserror|connectionerror|connectionrefused|winerror|max retries|gaierror|remotedisconnected|brokenpipe|econnrefused|econnaborted|enotfound|etimedout|stack\s*trace|errno|\.py\b|\.pkl\b|\.db\b|\/api\/v\d+|http\s+\d{3}|port\s+\d{2,5}|localhost|127\.0\.0\.1|httpx|ollama|segformer|open-meteo|bad gateway|gateway timeout|socket|detail:|<\w+>/i
+
+export interface ApiRequestOptions {
+  signal?: AbortSignal
+  forceRefresh?: boolean
+}
+
+const READ_CACHE_TTL_MS = 5000
+const readCache = new Map<string, { expiresAt: number; data: unknown }>()
+const inFlightRequests = new Map<string, Promise<unknown>>()
+
+export function invalidateApiCache(prefix?: string): void {
+  if (!prefix) {
+    readCache.clear()
+    inFlightRequests.clear()
+    return
+  }
+  for (const key of readCache.keys()) {
+    const sep = key.indexOf(':')
+    const pathPart = sep >= 0 ? key.slice(sep + 1) : key
+    if (pathPart.startsWith(prefix)) {
+      readCache.delete(key)
+    }
+  }
+  for (const key of inFlightRequests.keys()) {
+    const sep = key.indexOf(':')
+    const pathPart = sep >= 0 ? key.slice(sep + 1) : key
+    if (pathPart.startsWith(prefix)) {
+      inFlightRequests.delete(key)
+    }
+  }
+}
+
+export function toUserErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiClientError) {
+    return sanitizeUserErrorMessage(err.message, err.status)
+  }
+  if (import.meta.env.DEV && err) {
+    console.debug('[apiClient] Non-API error suppressed from UI:', err)
+  }
+  return fallback
+}
+
+function statusFallbackMessage(status: number): string {
+  switch (status) {
+    case 400:
+      return 'Please check the entered details and try again.'
+    case 401:
+      return 'Your session is no longer active or credentials could not be verified. Please sign in again.'
+    case 403:
+      return 'You do not have permission to perform this action.'
+    case 404:
+      return 'The requested record could not be found.'
+    case 409:
+      return 'This action conflicts with existing data. Please refresh and try again.'
+    case 413:
+      return 'The uploaded file exceeds the allowed size limit.'
+    case 422:
+      return 'Some input values appear invalid. Please review the form and try again.'
+    case 429:
+      return 'Too many requests right now. Please wait a moment and try again.'
+    case 502:
+    case 503:
+    case 504:
+      return 'Service is temporarily unavailable. Please try again in a moment.'
+    default:
+      if (status >= 500) {
+        return 'An unexpected service error occurred. Please try again.'
+      }
+      return 'Unable to complete the request. Please try again.'
+  }
+}
+
+function sanitizeUserErrorMessage(candidate: string | undefined, status: number): string {
+  const trimmed = candidate?.trim()
+  if (!trimmed || TECHNICAL_ERROR_PATTERN.test(trimmed)) {
+    return statusFallbackMessage(status)
+  }
+  return trimmed
+}
+
 function parseErrorMessage(rawText: string, status: number): string {
+  if (import.meta.env.DEV && rawText) {
+    console.debug(`[apiClient] HTTP ${status} error body:`, rawText)
+  }
+
   try {
-    const parsed = rawText ? (JSON.parse(rawText) as ApiErrorPayload) : {}
-    if (typeof parsed.message === 'string') return parsed.message
-    if (typeof parsed.detail === 'string') return parsed.detail
+    const parsed = rawText ? (JSON.parse(rawText) as ApiErrorPayload & { detail?: unknown }) : {}
+    if (typeof parsed.message === 'string') {
+      return sanitizeUserErrorMessage(parsed.message, status)
+    }
+    if (typeof parsed.detail === 'string') {
+      return sanitizeUserErrorMessage(parsed.detail, status)
+    }
+    if (Array.isArray(parsed.detail) && parsed.detail.length > 0) {
+      const first = parsed.detail[0] as { msg?: unknown }
+      if (typeof first?.msg === 'string') {
+        return sanitizeUserErrorMessage(first.msg, status)
+      }
+      return statusFallbackMessage(422)
+    }
   } catch {
     // Non-JSON upstream error body
   }
-  return `Backend returned HTTP ${status}`
+  return statusFallbackMessage(status)
 }
 
 async function requestJson<T>(
@@ -83,6 +180,12 @@ async function requestJson<T>(
   timeoutMs = 10000,
 ): Promise<T> {
   const controller = new AbortController()
+  const externalSignal = init.signal
+  if (externalSignal?.aborted) {
+    controller.abort()
+  }
+  const onExternalAbort = () => controller.abort()
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true })
   const timer = window.setTimeout(() => controller.abort(), timeoutMs)
 
   try {
@@ -112,21 +215,61 @@ async function requestJson<T>(
     try {
       return JSON.parse(rawText) as T
     } catch {
-      throw new ApiClientError('Backend returned malformed JSON response.', response.status)
+      throw new ApiClientError('Received an unreadable response from the service.', response.status)
     }
   } catch (err) {
     if (err instanceof ApiClientError) {
       throw err
     }
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiClientError('Request timed out while contacting the FastAPI backend.')
+    if (import.meta.env.DEV) {
+      console.debug('[apiClient] Request error:', path, err)
     }
-    throw new ApiClientError(
-      'Unable to reach the FastAPI backend. Ensure Uvicorn is running on port 8000.',
-    )
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new ApiClientError('You appear to be offline. Please check your connection and try again.')
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      if (externalSignal?.aborted) {
+        throw err
+      }
+      throw new ApiClientError('The request took too long to respond. Please try again.')
+    }
+    throw new ApiClientError('Service is temporarily unreachable. Please try again shortly.')
   } finally {
     window.clearTimeout(timer)
+    externalSignal?.removeEventListener('abort', onExternalAbort)
   }
+}
+
+function cachedGetJson<T>(
+  path: string,
+  options: ApiRequestOptions = {},
+  timeoutMs = 10000,
+): Promise<T> {
+  const tokenKey = authTokenProvider() || 'anon'
+  const cacheKey = `${tokenKey}:${path}`
+
+  if (!options.forceRefresh) {
+    const cached = readCache.get(cacheKey)
+    if (cached && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.data as T)
+    }
+    const existing = inFlightRequests.get(cacheKey)
+    if (existing) {
+      return existing as Promise<T>
+    }
+  }
+
+  const req = requestJson<T>(path, { signal: options.signal }, timeoutMs)
+    .then((data) => {
+      readCache.set(cacheKey, { expiresAt: Date.now() + READ_CACHE_TTL_MS, data })
+      return data
+    })
+    .finally(() => {
+      inFlightRequests.delete(cacheKey)
+    })
+
+  inFlightRequests.set(cacheKey, req)
+  return req
 }
 
 function uploadFormWithProgress<T>(
@@ -160,7 +303,7 @@ function uploadFormWithProgress<T>(
         try {
           resolve(JSON.parse(xhr.responseText) as T)
         } catch {
-          reject(new ApiClientError('Backend returned malformed JSON response.', xhr.status))
+          reject(new ApiClientError('Received an unreadable response from the service.', xhr.status))
         }
       } else {
         const msg = parseErrorMessage(xhr.responseText, xhr.status)
@@ -170,17 +313,19 @@ function uploadFormWithProgress<T>(
     }
 
     xhr.onerror = () => {
-      reject(
-        new ApiClientError(
-          'Network error while uploading image to FastAPI. Ensure Uvicorn is running.',
-        ),
-      )
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        reject(
+          new ApiClientError('You appear to be offline. Please check your connection and upload again.'),
+        )
+        return
+      }
+      reject(new ApiClientError('Network connection interrupted while uploading image. Please try again.'))
     }
 
     xhr.ontimeout = () => {
       reject(
         new ApiClientError(
-          'Computer vision inference timed out. CPU segmentation can take longer on large photos.',
+          'Image analysis timed out. Please retry or try a smaller site image.',
         ),
       )
     }
@@ -189,33 +334,53 @@ function uploadFormWithProgress<T>(
   })
 }
 
-export function getHealth(): Promise<HealthResponse> {
-  return requestJson<HealthResponse>('/health')
+export function getHealth(options?: ApiRequestOptions): Promise<HealthResponse> {
+  return cachedGetJson<HealthResponse>('/health', options)
 }
 
-export function getSystemInfo(): Promise<SystemInfoResponse> {
-  return requestJson<SystemInfoResponse>('/system-info')
+export function getSystemInfo(
+  probeWeather = false,
+  options?: ApiRequestOptions,
+): Promise<SystemInfoResponse> {
+  const qs = probeWeather ? '?probe_weather=true' : ''
+  return cachedGetJson<SystemInfoResponse>(
+    `/system-info${qs}`,
+    probeWeather ? { ...options, forceRefresh: true } : options,
+    probeWeather ? 15000 : 10000,
+  )
 }
 
-export function getWeather(params: {
-  latitude: number
-  longitude: number
-  days?: number
-  thresholdMm?: number
-}): Promise<WeatherResponse> {
+export function getWeather(
+  params: {
+    latitude: number
+    longitude: number
+    days?: number
+    thresholdMm?: number
+  },
+  options?: ApiRequestOptions,
+): Promise<WeatherResponse> {
   const search = new URLSearchParams({
     latitude: String(params.latitude),
     longitude: String(params.longitude),
     days: String(params.days ?? 7),
     threshold_mm: String(params.thresholdMm ?? 5.0),
   })
-  return requestJson<WeatherResponse>(`/weather?${search.toString()}`, {}, 12000)
+  return cachedGetJson<WeatherResponse>(
+    `/weather?${search.toString()}`,
+    options,
+    12000,
+  )
 }
 
-export function postPredict(payload: PredictionRequestPayload): Promise<PredictionResponse> {
+export function postPredict(
+  payload: PredictionRequestPayload,
+  options?: ApiRequestOptions,
+): Promise<PredictionResponse> {
+  invalidateApiCache('/api/v1/analytics')
   return requestJson<PredictionResponse>('/predict', {
     method: 'POST',
     body: JSON.stringify(payload),
+    signal: options?.signal,
   })
 }
 
@@ -227,6 +392,8 @@ export function postAnalyzeImage(
   },
   onProgress?: (percent: number) => void,
 ): Promise<AnalyzeImageResponse> {
+  invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/reports')
   const form = new FormData()
   form.append('file', params.file)
   if (params.projectId?.trim()) form.append('project_id', params.projectId.trim())
@@ -243,6 +410,8 @@ export function postAnalyzeProgress(
   },
   onProgress?: (percent: number) => void,
 ): Promise<AnalyzeProgressResponse> {
+  invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/reports')
   const form = new FormData()
   form.append('previous_image', params.previousImage)
   form.append('current_image', params.currentImage)
@@ -262,8 +431,8 @@ export function postAiChat(payload: AIChatRequestPayload): Promise<AIChatRespons
   )
 }
 
-export function getReportsCatalog(): Promise<ReportsCatalogResponse> {
-  return requestJson<ReportsCatalogResponse>('/api/v1/reports/catalog')
+export function getReportsCatalog(options?: ApiRequestOptions): Promise<ReportsCatalogResponse> {
+  return cachedGetJson<ReportsCatalogResponse>('/api/v1/reports/catalog', options)
 }
 
 export function postReportPreview(
@@ -328,16 +497,23 @@ export async function downloadReportExport(
     if (err instanceof ApiClientError) {
       throw err
     }
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiClientError('Export timed out while generating report.')
+    if (import.meta.env.DEV) {
+      console.debug('[apiClient] Export error:', err)
     }
-    throw new ApiClientError('Unable to reach FastAPI report export service.')
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new ApiClientError('You appear to be offline. Please check your connection and retry export.')
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiClientError('Report generation timed out. Please try again.')
+    }
+    throw new ApiClientError('Unable to reach the report export service right now. Please try again.')
   } finally {
     window.clearTimeout(timer)
   }
 }
 
 export function postLogin(payload: LoginPayload): Promise<AuthSessionResponse> {
+  invalidateApiCache()
   return requestJson<AuthSessionResponse>('/api/v1/auth/login', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -345,6 +521,7 @@ export function postLogin(payload: LoginPayload): Promise<AuthSessionResponse> {
 }
 
 export function postRegister(payload: RegisterPayload): Promise<AuthSessionResponse> {
+  invalidateApiCache()
   return requestJson<AuthSessionResponse>('/api/v1/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -352,6 +529,7 @@ export function postRegister(payload: RegisterPayload): Promise<AuthSessionRespo
 }
 
 export function postLogout(): Promise<{ status: string; message: string }> {
+  invalidateApiCache()
   return requestJson<{ status: string; message: string }>('/api/v1/auth/logout', {
     method: 'POST',
   })
@@ -361,13 +539,14 @@ export function getCurrentProfile(): Promise<{ status: string; user: AuthUser }>
   return requestJson<{ status: string; user: AuthUser }>('/api/v1/auth/me')
 }
 
-export function getManagedUsers(): Promise<UsersListResponse> {
-  return requestJson<UsersListResponse>('/api/v1/users')
+export function getManagedUsers(options?: ApiRequestOptions): Promise<UsersListResponse> {
+  return cachedGetJson<UsersListResponse>('/api/v1/users', options)
 }
 
 export function postManagedUser(
   payload: AdminCreateUserPayload,
 ): Promise<{ status: string; user: AuthUser }> {
+  invalidateApiCache('/api/v1/users')
   return requestJson<{ status: string; user: AuthUser }>('/api/v1/users', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -378,6 +557,7 @@ export function patchManagedUser(
   userId: number,
   payload: AdminUpdateUserPayload,
 ): Promise<{ status: string; user: AuthUser }> {
+  invalidateApiCache('/api/v1/users')
   return requestJson<{ status: string; user: AuthUser }>(`/api/v1/users/${userId}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
@@ -387,18 +567,23 @@ export function patchManagedUser(
 export function deleteManagedUser(
   userId: number,
 ): Promise<{ status: string; deleted_user_id: number }> {
+  invalidateApiCache('/api/v1/users')
   return requestJson<{ status: string; deleted_user_id: number }>(`/api/v1/users/${userId}`, {
     method: 'DELETE',
   })
 }
 
-export function getBackendProjects(): Promise<ManagedProjectsResponse> {
-  return requestJson<ManagedProjectsResponse>('/api/v1/projects')
+export function getBackendProjects(options?: ApiRequestOptions): Promise<ManagedProjectsResponse> {
+  return cachedGetJson<ManagedProjectsResponse>('/api/v1/projects', options)
 }
 
 export function postCreateProject(
   payload: CreateProjectPayload,
 ): Promise<{ status: string; project: ManagedProjectRecord }> {
+  invalidateApiCache('/api/v1/projects')
+  invalidateApiCache('/api/v1/tasks')
+  invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/reports')
   return requestJson<{ status: string; project: ManagedProjectRecord }>('/api/v1/projects', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -409,6 +594,9 @@ export function patchUpdateProject(
   projectCode: string,
   payload: UpdateProjectPayload,
 ): Promise<{ status: string; project: ManagedProjectRecord }> {
+  invalidateApiCache('/api/v1/projects')
+  invalidateApiCache('/api/v1/tasks')
+  invalidateApiCache('/api/v1/analytics')
   return requestJson<{ status: string; project: ManagedProjectRecord }>(
     `/api/v1/projects/${encodeURIComponent(projectCode)}`,
     {
@@ -421,6 +609,10 @@ export function patchUpdateProject(
 export function deleteProjectRecord(
   projectCode: string,
 ): Promise<{ status: string; deleted_project_code: string }> {
+  invalidateApiCache('/api/v1/projects')
+  invalidateApiCache('/api/v1/tasks')
+  invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/reports')
   return requestJson<{ status: string; deleted_project_code: string }>(
     `/api/v1/projects/${encodeURIComponent(projectCode)}`,
     {
@@ -429,14 +621,25 @@ export function deleteProjectRecord(
   )
 }
 
-export function getBackendProjectDetail(projectCode: string): Promise<BackendProjectDetailResponse> {
-  return requestJson<BackendProjectDetailResponse>(
+export function getBackendProjectDetail(
+  projectCode: string,
+  options?: ApiRequestOptions,
+): Promise<BackendProjectDetailResponse> {
+  return cachedGetJson<BackendProjectDetailResponse>(
     `/api/v1/projects/${encodeURIComponent(projectCode)}`,
+    options,
   )
 }
 
-export function getBackendTasks(limit = 50, offset = 0): Promise<BackendTasksResponse> {
-  return requestJson<BackendTasksResponse>(`/api/v1/tasks?limit=${limit}&offset=${offset}`)
+export function getBackendTasks(
+  limit = 50,
+  offset = 0,
+  options?: ApiRequestOptions,
+): Promise<BackendTasksResponse> {
+  return cachedGetJson<BackendTasksResponse>(
+    `/api/v1/tasks?limit=${limit}&offset=${offset}`,
+    options,
+  )
 }
 
 export function patchBackendTask(
@@ -447,12 +650,17 @@ export function patchBackendTask(
     actual_duration_days?: number
   },
 ): Promise<{ status: string; task: BackendTasksResponse['tasks'][number] }> {
+  invalidateApiCache('/api/v1/tasks')
+  invalidateApiCache('/api/v1/projects')
+  invalidateApiCache('/api/v1/analytics')
   return requestJson(`/api/v1/tasks/${encodeURIComponent(taskCode)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
   })
 }
 
-export function getPlatformAnalytics(): Promise<PlatformAnalyticsResponse> {
-  return requestJson<PlatformAnalyticsResponse>('/api/v1/analytics')
+export function getPlatformAnalytics(
+  options?: ApiRequestOptions,
+): Promise<PlatformAnalyticsResponse> {
+  return cachedGetJson<PlatformAnalyticsResponse>('/api/v1/analytics', options)
 }

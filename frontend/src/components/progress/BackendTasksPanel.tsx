@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
-import { CheckCircle2, Lock, RefreshCw, TrendingUp } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { CheckCircle2, ChevronLeft, ChevronRight, Lock, RefreshCw, TrendingUp } from 'lucide-react'
 import { useAuth } from '../../context/useAuth'
-import { getBackendTasks, patchBackendTask } from '../../services/apiClient'
+import { getBackendTasks, patchBackendTask, toUserErrorMessage } from '../../services/apiClient'
 import type { BackendTaskRecord } from '../../types/api'
 import {
   Badge,
@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
   ErrorState,
@@ -17,22 +18,29 @@ import {
   type TableColumn,
 } from '../ui'
 
-export function BackendTasksPanel() {
+const BACKEND_TASKS_PAGE_SIZE = 10
+
+export interface BackendTasksPanelProps {
+  onTasksChanged?: () => void
+}
+
+export function BackendTasksPanel({ onTasksChanged }: BackendTasksPanelProps = {}) {
   const { user } = useAuth()
   const [tasks, setTasks] = useState<BackendTaskRecord[]>([])
   const [scopedToAssigned, setScopedToAssigned] = useState(false)
   const [loading, setLoading] = useState(true)
   const [refreshNonce, setRefreshNonce] = useState(0)
+  const [currentPage, setCurrentPage] = useState(1)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
 
   const canEdit = Boolean(user?.permissions.can_edit_projects)
 
   useEffect(() => {
-    let cancelled = false
-    getBackendTasks(50, 0)
+    const controller = new AbortController()
+    getBackendTasks(200, 0, { signal: controller.signal, forceRefresh: refreshNonce > 0 })
       .then((res) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setTasks(res.tasks)
           setScopedToAssigned(res.scoped_to_assigned)
           setErrorMsg(null)
@@ -40,123 +48,145 @@ export function BackendTasksPanel() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setErrorMsg(err instanceof Error ? err.message : 'Unable to load persisted tasks.')
+        if (!controller.signal.aborted) {
+          setErrorMsg(toUserErrorMessage(err, 'Unable to load construction tasks.'))
           setLoading(false)
         }
       })
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [refreshNonce])
 
-  function reloadTasks() {
+  const reloadTasks = useCallback(() => {
     setLoading(true)
     setRefreshNonce((n) => n + 1)
-  }
+    onTasksChanged?.()
+  }, [onTasksChanged])
 
-  async function handleBumpProgress(task: BackendTaskRecord) {
-    setStatusMsg(null)
-    setErrorMsg(null)
-    const nextPct = Math.min(100, Number(task.actual_progress_pct) + 10)
-    try {
-      const res = await patchBackendTask(task.task_code, {
-        actual_progress_pct: nextPct,
-        status: nextPct >= 100 ? 'Completed' : task.status === 'Pending' ? 'In Progress' : task.status,
-      })
-      setStatusMsg(
-        `Saved ${res.task.task_code} progress (${res.task.actual_progress_pct}%) to SQLite.`,
-      )
-      reloadTasks()
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Task update rejected by backend.')
-    }
-  }
+  const handleBumpProgress = useCallback(
+    async (task: BackendTaskRecord) => {
+      setStatusMsg(null)
+      setErrorMsg(null)
+      const nextPct = Math.min(100, Number(task.actual_progress_pct) + 10)
+      try {
+        const res = await patchBackendTask(task.task_code, {
+          actual_progress_pct: nextPct,
+          status:
+            nextPct >= 100 ? 'Completed' : task.status === 'Pending' ? 'In Progress' : task.status,
+        })
+        setStatusMsg(
+          `Saved ${res.task.task_code} progress (${res.task.actual_progress_pct}%) to workspace records.`,
+        )
+        reloadTasks()
+      } catch (err) {
+        setErrorMsg(
+          toUserErrorMessage(err, 'You do not have permission to update this task.'),
+        )
+      }
+    },
+    [reloadTasks],
+  )
 
-  const columns: TableColumn<BackendTaskRecord>[] = [
-    {
-      key: 'task_code',
-      header: 'Task ID',
-      render: (r) => <span className="font-mono text-xs font-semibold text-editorial-blue">{r.task_code}</span>,
-    },
-    {
-      key: 'project_code',
-      header: 'Project / Task',
-      render: (r) => (
-        <div>
-          <p className="font-medium text-editorial-blue">{r.task_name}</p>
-          <p className="font-mono text-[11px] text-charcoal/70">
-            {r.project_code} · {r.category}
-          </p>
-        </div>
-      ),
-    },
-    {
-      key: 'progress',
-      header: 'Progress',
-      render: (r) => (
-        <span className="font-mono text-xs text-editorial-blue bx-tabular">
-          {r.actual_progress_pct}% / {r.planned_progress_pct}% plan
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (r) => (
-        <Badge
-          variant={
-            r.status === 'Delayed'
-              ? 'critical'
-              : r.status === 'Completed'
-                ? 'success'
-                : r.status === 'In Progress'
-                  ? 'info'
-                  : 'neutral'
-          }
-          showDot
-        >
-          {r.status}
-        </Badge>
-      ),
-    },
-    {
-      key: 'actions',
-      header: 'Controls',
-      align: 'right',
-      render: (r) =>
-        canEdit ? (
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={r.actual_progress_pct >= 100}
-            leftIcon={<TrendingUp className="h-3.5 w-3.5" />}
-            onClick={() => void handleBumpProgress(r)}
-          >
-            +10% Progress
-          </Button>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-[11px] text-charcoal/65">
-            <Lock className="h-3 w-3" aria-hidden="true" /> Read-only
+  const totalPages = Math.max(1, Math.ceil(tasks.length / BACKEND_TASKS_PAGE_SIZE))
+  const safePage = Math.min(currentPage, totalPages)
+  const startIdx = (safePage - 1) * BACKEND_TASKS_PAGE_SIZE
+  const pagedTasks = useMemo(
+    () => tasks.slice(startIdx, startIdx + BACKEND_TASKS_PAGE_SIZE),
+    [startIdx, tasks],
+  )
+
+  const columns: TableColumn<BackendTaskRecord>[] = useMemo(
+    () => [
+      {
+        key: 'task_code',
+        header: 'Task ID',
+        render: (r) => (
+          <span className="font-mono text-xs font-semibold text-editorial-blue">
+            {r.task_code}
           </span>
         ),
-    },
-  ]
+      },
+      {
+        key: 'project_code',
+        header: 'Project / Task',
+        render: (r) => (
+          <div>
+            <p className="font-medium text-editorial-blue">{r.task_name}</p>
+            <p className="font-mono text-[11px] text-charcoal/70">
+              {r.project_code} · {r.category}
+            </p>
+          </div>
+        ),
+      },
+      {
+        key: 'progress',
+        header: 'Progress',
+        render: (r) => (
+          <span className="font-mono text-xs text-editorial-blue bx-tabular">
+            {r.actual_progress_pct}% / {r.planned_progress_pct}% plan
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        render: (r) => (
+          <Badge
+            variant={
+              r.status === 'Delayed'
+                ? 'critical'
+                : r.status === 'Completed'
+                  ? 'success'
+                  : r.status === 'In Progress'
+                    ? 'info'
+                    : 'neutral'
+            }
+            showDot
+          >
+            {r.status}
+          </Badge>
+        ),
+      },
+      {
+        key: 'actions',
+        header: 'Controls',
+        align: 'right',
+        render: (r) =>
+          canEdit ? (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={r.actual_progress_pct >= 100}
+              leftIcon={<TrendingUp className="h-3.5 w-3.5" />}
+              onClick={() => void handleBumpProgress(r)}
+            >
+              +10% Progress
+            </Button>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[11px] text-charcoal/65">
+              <Lock className="h-3 w-3" aria-hidden="true" /> Read-only
+            </span>
+          ),
+      },
+    ],
+    [canEdit, handleBumpProgress],
+  )
 
   return (
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Persisted SQLite Construction Tasks ({tasks.length})</CardTitle>
+          <CardTitle>Saved Construction Tasks ({tasks.length})</CardTitle>
           <CardDescription>
             {scopedToAssigned
-              ? 'Scoped to your assigned projects via GET /api/v1/tasks.'
-              : 'Live task progress rows from GET /api/v1/tasks (PATCH updates persisted in SQLite).'}
+              ? 'Scoped to your assigned infrastructure projects.'
+              : 'Live construction task progress synced with workspace project records.'}
           </CardDescription>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="info" showDot>
-            LIVE SQLITE DB
+            DATABASE DATA
           </Badge>
           <Button
             size="sm"
@@ -183,18 +213,49 @@ export function BackendTasksPanel() {
         {errorMsg && <ErrorState compact title="Task Load Error" message={errorMsg} />}
 
         {loading ? (
-          <LoadingIndicator label="Loading SQLite construction tasks..." />
+          <LoadingIndicator label="Loading construction tasks..." />
         ) : (
           <Table
-            caption="Persisted construction tasks from SQLite"
+            caption="Saved construction tasks"
             columns={columns}
-            data={tasks}
+            data={pagedTasks}
             rowKey={(r) => r.task_code}
-            emptyTitle="No persisted tasks assigned"
+            emptyTitle="No tasks assigned"
             emptyDescription="No construction tasks matched your project scope."
           />
         )}
       </CardContent>
+
+      <CardFooter className="flex-wrap justify-between">
+        <span className="text-xs text-charcoal/80 bx-tabular">
+          {tasks.length === 0
+            ? 'Showing 0 tasks'
+            : `Showing ${startIdx + 1}–${Math.min(startIdx + BACKEND_TASKS_PAGE_SIZE, tasks.length)} of ${tasks.length} task(s)`}
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={safePage <= 1}
+            leftIcon={<ChevronLeft className="h-3.5 w-3.5" />}
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+          >
+            Previous
+          </Button>
+          <span className="px-2 font-mono text-xs font-medium text-editorial-blue">
+            Page {safePage} of {totalPages}
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={safePage >= totalPages}
+            rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Next
+          </Button>
+        </div>
+      </CardFooter>
     </Card>
   )
 }

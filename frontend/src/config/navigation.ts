@@ -8,8 +8,10 @@ import {
   CloudRain,
   FileText,
   FolderKanban,
+  Home,
   LayoutDashboard,
   MapPin,
+  Palette,
   Settings,
   Shield,
   TrendingUp,
@@ -30,9 +32,19 @@ export interface NavItemConfig {
 
 export const NAV_ITEMS: NavItemConfig[] = [
   {
+    id: 'home',
+    label: 'Home Landing',
+    path: '/',
+    icon: Home,
+    sectionGroup: 'Core Workspace',
+    subtitle: 'Public AI Bridge X platform overview and architecture showcase.',
+    backendBinding: 'Public route /',
+    plannedStep: 'Landing',
+  },
+  {
     id: 'overview',
     label: 'Overview',
-    path: '/',
+    path: '/overview',
     icon: LayoutDashboard,
     sectionGroup: 'Core Workspace',
     subtitle: 'Executive operational summary across ML predictions, weather, CV, and reports.',
@@ -160,13 +172,29 @@ export const NAV_ITEMS: NavItemConfig[] = [
     backendBinding: 'GET /api/v1/auth/me & GET /system-info',
     plannedStep: 'Step 14.15',
   },
+  {
+    id: 'design-system',
+    label: 'Design System',
+    path: '/design-system',
+    icon: Palette,
+    sectionGroup: 'Governance',
+    subtitle: 'Visual design tokens, component states, and monochrome/Admindek UI gallery.',
+    backendBinding: 'Static workspace style guide (/design-system)',
+    plannedStep: 'UI System',
+  },
 ]
 
 export function findNavItemByPath(pathname: string): NavItemConfig | undefined {
   if (pathname === '/') {
-    return NAV_ITEMS[0]
+    return NAV_ITEMS.find((item) => item.id === 'home') ?? NAV_ITEMS[0]
+  }
+  if (pathname === '/overview') {
+    return NAV_ITEMS.find((item) => item.id === 'overview') ?? NAV_ITEMS[0]
   }
   return NAV_ITEMS.find(
-    (item) => item.path !== '/' && (pathname === item.path || pathname.startsWith(`${item.path}/`)),
+    (item) =>
+      item.path !== '/' &&
+      item.path !== '/overview' &&
+      (pathname === item.path || pathname.startsWith(`${item.path}/`)),
   )
 }

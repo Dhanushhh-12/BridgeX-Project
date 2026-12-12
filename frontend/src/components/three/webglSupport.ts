@@ -31,11 +31,11 @@ export function detectWebGLSupport(): {
       contextKind: 'none',
       reason: 'WebGL hardware or software rendering context could not be initialized on this browser.',
     }
-  } catch (err) {
+  } catch {
     return {
       supported: false,
       contextKind: 'none',
-      reason: err instanceof Error ? err.message : 'WebGL initialization failed.',
+      reason: 'WebGL initialization failed in this browser. A 2D fallback is available.',
     }
   }
 }

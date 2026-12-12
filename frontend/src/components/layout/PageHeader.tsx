@@ -22,18 +22,24 @@ export function PageHeader({
   return (
     <div
       className={cn(
-        'flex flex-col gap-3 border-b border-border-neutral pb-5 sm:flex-row sm:items-end sm:justify-between',
+        'bx-page-header flex flex-col gap-3 rounded-[14px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] px-5 py-4 shadow-[var(--bx-shadow-glass)] backdrop-blur-md sm:flex-row sm:items-end sm:justify-between',
         className,
       )}
     >
-      <div className="min-w-0 space-y-1.5">
-        {breadcrumbs && breadcrumbs.length > 0 && (
-          <Breadcrumbs items={breadcrumbs} className="mb-1" />
+      <div className="min-w-0 space-y-1">
+        {eyebrow && (
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--bx-muted)]">
+            {eyebrow}
+          </p>
         )}
-        {eyebrow && <p className="bx-label">{eyebrow}</p>}
         <h1 className="bx-heading-page break-words leading-tight">{title}</h1>
+        {breadcrumbs && breadcrumbs.length > 0 && (
+          <Breadcrumbs items={breadcrumbs} className="pt-0.5" />
+        )}
         {description && (
-          <p className="bx-body max-w-3xl text-charcoal/85">{description}</p>
+          <p className="bx-body max-w-3xl pt-1 text-[13px] text-[var(--bx-muted)]">
+            {description}
+          </p>
         )}
       </div>
 

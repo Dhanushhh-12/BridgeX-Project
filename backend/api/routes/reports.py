@@ -12,8 +12,8 @@ from backend.services.report_service import (
     REPORT_CATALOG,
     ReportUnavailableError,
     ReportValidationError,
-    VALID_PROJECT_REFERENCES,
     generate_report_payload,
+    get_project_references,
     render_report_csv,
     render_report_pdf,
     sanitize_export_filename,
@@ -55,7 +55,7 @@ def get_reports_catalog():
     """Return available and unavailable report definitions plus supported filters."""
     return {
         "reports": REPORT_CATALOG,
-        "projects": list(VALID_PROJECT_REFERENCES.values()),
+        "projects": list(get_project_references().values()),
         "task_types": TASK_TYPES,
         "contractors": CONTRACTORS,
     }

@@ -1,14 +1,11 @@
-import { CloudRain, RefreshCw } from 'lucide-react'
+import { memo, useMemo } from 'react'
+import { CloudRain, Droplets, RefreshCw, Sun } from 'lucide-react'
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
 import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../../lib/theme'
 import type { WeatherResponse } from '../../types/api'
 import {
   Badge,
@@ -31,28 +28,77 @@ export interface WeatherRiskCardProps {
   onRetry: () => void
 }
 
-export function WeatherRiskCard({
+export const WeatherRiskCard = memo(function WeatherRiskCard({
   siteLabel,
   status,
   errorMessage,
   weather,
   onRetry,
 }: WeatherRiskCardProps) {
+  const weatherSegments = useMemo(() => {
+    if (!weather || weather.daily_forecast.length === 0) return []
+    const total = weather.daily_forecast.length
+    const rainy = weather.rainy_days_count
+    const trace = weather.daily_forecast.filter(
+      (d) => !d.is_rainy && d.rainfall_mm > 0,
+    ).length
+    const dryClear = Math.max(0, total - rainy - trace)
+
+    return [
+      {
+        name: 'Clear Dry Window',
+        days: dryClear,
+        pct: Math.round((dryClear / total) * 1000) / 10,
+        color: '#1de9b6',
+        barColor: 'bg-[#4680ff]',
+        icon: Sun,
+      },
+      {
+        name: 'Light Moisture (< threshold)',
+        days: trace,
+        pct: Math.round((trace / total) * 1000) / 10,
+        color: '#04a9f5',
+        barColor: 'bg-[#00bcd4]',
+        icon: Droplets,
+      },
+      {
+        name: 'Rain Risk Days (>= threshold)',
+        days: rainy,
+        pct: Math.round((rainy / total) * 1000) / 10,
+        color: '#a389d4',
+        barColor: 'bg-[#4caf50]',
+        icon: CloudRain,
+      },
+    ]
+  }, [weather])
+
+  const activePieSlices = useMemo(
+    () => weatherSegments.filter((seg) => seg.days > 0),
+    [weatherSegments],
+  )
+
   return (
-    <Card className="flex flex-col">
-      <CardHeader>
+    <Card padding="none" className="flex h-full flex-col overflow-hidden">
+      <CardHeader className="min-h-[82px] px-[24px] py-4">
         <div>
-          <CardTitle>Weather Risk Overview</CardTitle>
+          <CardTitle>Weather Risk Analytics</CardTitle>
           <CardDescription>
-            Live Open-Meteo rainfall forecast for {siteLabel} (<code>GET /weather</code>).
+            Live Open-Meteo {weather ? `${weather.forecast_days}-day` : ''} forecast for {siteLabel}.
           </CardDescription>
         </div>
-        <Badge variant={status === 'ready' ? 'info' : 'neutral'} showDot>
-          {status === 'ready' ? 'LIVE OPEN-METEO' : 'Weather API'}
+        <Badge
+          variant={status === 'ready' ? 'info' : status === 'error' ? 'critical' : 'neutral'}
+          showDot
+        >
+          {status === 'ready'
+            ? 'LIVE API DATA'
+            : status === 'error'
+              ? 'SERVICE UNAVAILABLE'
+              : 'Checking...'}
         </Badge>
       </CardHeader>
 
-      <CardContent className="flex-1 space-y-4">
+      <CardContent className="flex-1 space-y-4 p-[24px]">
         {status === 'loading' && (
           <LoadingIndicator label="Fetching live Open-Meteo rainfall forecast..." />
         )}
@@ -79,103 +125,75 @@ export function WeatherRiskCard({
 
         {status === 'ready' && weather && (
           <>
-            <div className="grid grid-cols-3 gap-3">
-              <div className="rounded-sm border border-border-neutral bg-ivory/70 p-3">
-                <p className="bx-label">Window</p>
-                <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
-                  {weather.forecast_days} days
-                </p>
-              </div>
-              <div className="rounded-sm border border-border-neutral bg-ivory/70 p-3">
-                <p className="bx-label">Rainy Days</p>
-                <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
-                  {weather.rainy_days_count} / {weather.forecast_days}
-                </p>
-                <p className="text-[11px] text-charcoal/70">
-                  &ge; {weather.rain_threshold_mm} mm threshold
-                </p>
-              </div>
-              <div className="rounded-sm border border-border-neutral bg-ivory/70 p-3">
-                <p className="bx-label">Total Rain</p>
-                <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
-                  {weather.total_rainfall_mm.toFixed(1)} {weather.units}
-                </p>
-              </div>
-            </div>
-
             {weather.daily_forecast.length === 0 ? (
               <EmptyState
                 title="Empty forecast window"
                 description="No daily rainfall points were returned for this coordinate."
               />
             ) : (
-              <div className="h-[200px] w-full" aria-label="Daily rainfall forecast chart in millimeters">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={weather.daily_forecast.map((d) => ({
-                      day: d.date.slice(5),
-                      rainfall: d.rainfall_mm,
-                      isRainy: d.is_rainy,
-                    }))}
-                    margin={{ top: 8, right: 8, left: -18, bottom: 0 }}
-                  >
-                    <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="day"
-                      tick={{ fill: '#292D32', fontSize: 11 }}
-                      axisLine={{ stroke: '#DED7CB' }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      unit="mm"
-                      tick={{ fill: '#292D32', fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      formatter={(val) => [`${val ?? 0} mm`, 'Precipitation']}
-                      contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        borderColor: '#DED7CB',
-                        borderRadius: '4px',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="rainfall" radius={[2, 2, 0, 0]}>
-                      {weather.daily_forecast.map((entry) => (
-                        <Cell
-                          key={entry.date}
-                          fill={entry.is_rainy ? '#F0785F' : '#183153'}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
+              <>
+                <div className="h-[195px] w-full" aria-label="Weather window distribution pie chart">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={activePieSlices}
+                        dataKey="days"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        outerRadius={78}
+                        stroke="#ffffff"
+                        strokeWidth={2}
+                      >
+                        {activePieSlices.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(val) => [`${val ?? 0} day(s)`, undefined]}
+                        contentStyle={CHART_TOOLTIP_STYLE}
+                        itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                        labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
 
-            <div className="flex items-start gap-2.5 rounded-sm border border-border-neutral bg-sand/55 p-3 text-xs text-charcoal">
-              <CloudRain className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
-              <p>
-                {weather.rainy_days_count > 0 ? (
-                  <>
-                    <strong className="text-editorial-blue">Field Guidance:</strong>{' '}
-                    {weather.rainy_days_count} day(s) exceed {weather.rain_threshold_mm} mm
-                    precipitation. Inspect drainage, excavation shoring, and concrete/asphalt
-                    curing windows before scheduling exposed outdoor pours.
-                  </>
-                ) : (
-                  <>
-                    <strong className="text-editorial-blue">Field Guidance:</strong> Dry window
-                    forecasted (&lt; {weather.rain_threshold_mm} mm/day). Standard outdoor concrete
-                    pouring and paving schedules remain weather-favorable.
-                  </>
-                )}
-              </p>
-            </div>
+                {/* Admindek Progress Breakdown Rows (4px bars) */}
+                <div className="space-y-3.5 pt-1">
+                  {weatherSegments.map((seg) => {
+                    const Icon = seg.icon
+                    return (
+                      <div key={seg.name} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="flex items-center gap-2 font-medium text-[var(--bx-black)]">
+                            <Icon className="h-3.5 w-3.5 text-[var(--bx-muted)]" aria-hidden="true" />
+                            <span>{seg.name}</span>
+                          </span>
+                          <span className="font-semibold text-[var(--bx-black)] bx-tabular">
+                            {seg.pct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="h-[4px] w-full overflow-hidden rounded-full bg-[var(--bx-light-silver)]">
+                          <div
+                            className={`h-full rounded-full ${seg.barColor}`}
+                            style={{ width: `${Math.min(100, Math.max(0, seg.pct))}%` }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between border-t border-[var(--bx-light-silver)] pt-3 text-xs text-[var(--bx-muted)]">
+                  <span>Total Rain: {weather.total_rainfall_mm.toFixed(1)} {weather.units}</span>
+                  <span>Threshold &ge; {weather.rain_threshold_mm} mm</span>
+                </div>
+              </>
+            )}
           </>
         )}
       </CardContent>
     </Card>
   )
-}
+})

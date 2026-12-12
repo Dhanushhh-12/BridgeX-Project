@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { RefreshCw, Thermometer } from 'lucide-react'
 import {
   Bar,
@@ -10,6 +11,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import {
+  CHART_AXIS_TICK,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../../lib/theme'
 import type { WeatherResponse } from '../../types/api'
 import {
   Badge,
@@ -32,7 +40,7 @@ export interface WeatherChartsGridProps {
   onRetry: () => void
 }
 
-export function WeatherChartsGrid({
+export const WeatherChartsGrid = memo(function WeatherChartsGrid({
   siteLabel,
   status,
   weather,
@@ -51,8 +59,15 @@ export function WeatherChartsGrid({
               {weather?.rain_threshold_mm ?? 5} mm).
             </CardDescription>
           </div>
-          <Badge variant={status === 'ready' ? 'info' : 'neutral'} showDot>
-            {status === 'ready' ? 'LIVE OPEN-METEO' : 'Weather API'}
+          <Badge
+            variant={status === 'ready' ? 'info' : status === 'error' ? 'critical' : 'neutral'}
+            showDot
+          >
+            {status === 'ready'
+              ? 'LIVE API DATA'
+              : status === 'error'
+                ? 'SERVICE UNAVAILABLE'
+                : 'Weather API'}
           </Badge>
         </CardHeader>
 
@@ -66,7 +81,7 @@ export function WeatherChartsGrid({
               title="Live Rainfall Forecast Unavailable"
               message={
                 errorMessage ??
-                'Unable to reach Open-Meteo via GET /weather. No fallback fake weather is generated.'
+                'Unable to reach the live weather forecast service right now. Please try again.'
               }
               action={
                 <Button size="sm" variant="primary" leftIcon={<RefreshCw className="h-3.5 w-3.5" />} onClick={onRetry}>
@@ -95,17 +110,17 @@ export function WeatherChartsGrid({
                       }))}
                       margin={{ top: 14, right: 10, left: -16, bottom: 4 }}
                     >
-                      <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" vertical={false} />
+                      <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
                       <XAxis
                         dataKey="date"
                         minTickGap={14}
-                        tick={{ fill: '#292D32', fontSize: 11 }}
-                        axisLine={{ stroke: '#DED7CB' }}
+                        tick={CHART_AXIS_TICK}
+                        axisLine={{ stroke: CHART_GRID_STROKE }}
                         tickLine={false}
                       />
                       <YAxis
                         unit="mm"
-                        tick={{ fill: '#292D32', fontSize: 11 }}
+                        tick={CHART_AXIS_TICK}
                         axisLine={false}
                         tickLine={false}
                       />
@@ -115,29 +130,26 @@ export function WeatherChartsGrid({
                           const full = payload?.[0]?.payload?.fullDate as string | undefined
                           return full ?? String(label)
                         }}
-                        contentStyle={{
-                          backgroundColor: '#FFFFFF',
-                          borderColor: '#DED7CB',
-                          borderRadius: '4px',
-                          fontSize: '12px',
-                        }}
+                        contentStyle={CHART_TOOLTIP_STYLE}
+                        itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                        labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                       />
                       <ReferenceLine
                         y={weather.rain_threshold_mm}
-                        stroke="#F0785F"
+                        stroke="#f59300"
                         strokeDasharray="4 4"
                         label={{
                           value: `Threshold ${weather.rain_threshold_mm}mm`,
                           position: 'insideTopRight',
-                          fill: '#183153',
+                          fill: '#f59300',
                           fontSize: 11,
                         }}
                       />
-                      <Bar dataKey="rainfall" radius={[2, 2, 0, 0]}>
+                      <Bar dataKey="rainfall" radius={[4, 4, 0, 0]}>
                         {weather.daily_forecast.map((day) => (
                           <Cell
                             key={day.date}
-                            fill={day.is_rainy ? '#F0785F' : '#183153'}
+                            fill={day.is_rainy ? '#4680ff' : '#04a9f5'}
                           />
                         ))}
                       </Bar>
@@ -145,13 +157,13 @@ export function WeatherChartsGrid({
                   </ResponsiveContainer>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-4 text-xs text-charcoal/80">
+                <div className="flex flex-wrap items-center gap-4 text-xs text-[var(--bx-muted)]">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-xs bg-editorial-blue" aria-hidden="true" />
+                    <span className="h-2.5 w-2.5 rounded-[2px] bg-[#04a9f5]" aria-hidden="true" />
                     Dry / Below Threshold (&lt; {weather.rain_threshold_mm} mm)
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-xs bg-coral" aria-hidden="true" />
+                    <span className="h-2.5 w-2.5 rounded-[2px] bg-[#4680ff]" aria-hidden="true" />
                     Rainy Day (&ge; {weather.rain_threshold_mm} mm)
                   </span>
                 </div>
@@ -170,17 +182,17 @@ export function WeatherChartsGrid({
               Daily min/max air temperature and surface wind metrics.
             </CardDescription>
           </div>
-          <Badge variant="neutral">Not in GET /weather</Badge>
+          <Badge variant="neutral">Not Provided</Badge>
         </CardHeader>
 
         <CardContent className="flex-1 flex flex-col justify-center">
           <EmptyState
             icon={<Thermometer className="h-5 w-5 text-sage" />}
-            title="Temperature, Wind &amp; Probability Fields Not Returned Yet"
-            description="weather.py currently requests only daily=precipitation_sum from Open-Meteo. Temperature curves, precipitation probability %, wind speed, and condition codes are withheld until backend support is added—never invented."
+            title="Temperature, Wind &amp; Probability Fields Unavailable"
+            description="Only daily precipitation totals are currently provided by the live weather feed. Temperature curves, wind speed, and humidity are not estimated."
           />
         </CardContent>
       </Card>
     </div>
   )
-}
+})

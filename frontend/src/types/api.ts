@@ -3,12 +3,44 @@ export interface HealthResponse {
   application: string
   version: string
   database?: string
+  ml_model?: string
+  checked_at?: string
+}
+
+export interface OllamaServiceStatus {
+  status: 'healthy' | 'degraded' | 'unavailable'
+  available: boolean
+  model: string
+  model_available: boolean
+  installed_models_count: number
+  detail: string
+  checked_at: string
 }
 
 export interface SystemInfoResponse {
   application_name: string
   version: string
   backend_status: string
+  checked_at?: string
+  services?: {
+    database: {
+      status: 'healthy' | 'unavailable'
+      connected: boolean
+    }
+    ml_model: {
+      status: 'healthy' | 'unavailable'
+      loaded: boolean
+      target: string
+    }
+    ollama: OllamaServiceStatus
+    weather: {
+      status: 'healthy' | 'unavailable' | 'untested'
+      available: boolean | null
+      provider: string
+      detail: string
+      checked_at: string | null
+    }
+  }
 }
 
 export interface PredictionRequestPayload {
@@ -38,6 +70,7 @@ export interface WeatherResponse {
   status: string
   source: string
   record_kind?: string
+  fetched_at?: string
   latitude: number
   longitude: number
   forecast_days: number
@@ -350,8 +383,47 @@ export interface AuditLogRecord {
   created_at: string
 }
 
+export interface AnalyticsProjectSummary {
+  id: number
+  project_code: string
+  name: string
+  project_type: string
+  location: string
+  corridor: string
+  status: 'Active' | 'At Risk' | 'Completed'
+  planned_progress_pct: number
+  actual_progress_pct: number
+  calculated_planned_pct: number
+  calculated_actual_pct: number
+  progress_formula: string
+  task_count: number
+  completed_tasks: number
+  delayed_tasks: number
+  reporting_period: '7d' | '14d' | '30d'
+  latitude: number | null
+  longitude: number | null
+  start_date: string
+  expected_completion: string
+  is_demo_reference: boolean
+  updated_at: string
+  benchmark_task: PredictionRequestPayload | null
+}
+
+export interface ActivityEventRecord {
+  id: string
+  project_code: string | null
+  title: string
+  description: string
+  category: string
+  status: string
+  timestamp: string
+  source: 'DATABASE DATA' | 'LIVE API DATA'
+}
+
 export interface PlatformAnalyticsResponse {
   status: string
+  generated_at?: string
+  progress_formula?: string
   role: UserRole
   scoped_to_assigned: boolean
   database_counts: {
@@ -370,6 +442,8 @@ export interface PlatformAnalyticsResponse {
     reports_generated: number
   }
   accessible_project_codes: string[]
+  projects?: AnalyticsProjectSummary[]
+  recent_activity_events?: ActivityEventRecord[]
   recent_predictions: Array<{
     id: number
     project_code: string | null

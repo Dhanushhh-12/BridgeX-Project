@@ -39,7 +39,7 @@ export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
     >
       {!isUser && (
         <div
-          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-border-neutral bg-sand text-editorial-blue"
+          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] text-editorial-blue backdrop-blur-sm"
           aria-hidden="true"
         >
           <Bot className="h-4 w-4 text-coral" />
@@ -48,16 +48,16 @@ export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
 
       <div
         className={cn(
-          'max-w-[85%] rounded-sm border px-4 py-3 sm:max-w-[78%]',
+          'max-w-[85%] rounded-[12px] border px-4 py-3 backdrop-blur-sm sm:max-w-[78%]',
           isUser
-            ? 'border-editorial-blue bg-editorial-blue text-surface'
-            : 'border-border-neutral bg-surface text-charcoal',
+            ? 'border-white/15 bg-[var(--bx-glass-sidebar)] text-[#FFFFFF] shadow-[0_6px_18px_rgba(12,24,44,0.16)]'
+            : 'border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] text-[var(--bx-black)] shadow-[var(--bx-shadow-glass)]',
         )}
       >
         <div
           className={cn(
             'mb-1.5 flex items-center justify-between gap-4 text-[11px]',
-            isUser ? 'text-sand/85' : 'text-charcoal/70',
+            isUser ? 'text-[#c5cedb]' : 'text-[var(--bx-muted)]',
           )}
         >
           <span className="font-semibold uppercase tracking-wide">
@@ -70,19 +70,19 @@ export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
         <p
           className={cn(
             'whitespace-pre-wrap break-words text-sm leading-relaxed',
-            isUser ? 'text-surface' : 'text-charcoal',
+            isUser ? 'text-[#FFFFFF]' : 'text-[var(--bx-black)]',
           )}
         >
           {message.content}
         </p>
 
         {!isUser && (
-          <div className="mt-2.5 flex items-center justify-end border-t border-border-neutral pt-2">
+          <div className="mt-2.5 flex items-center justify-end border-t border-[var(--bx-glass-divider)] pt-2">
             <button
               type="button"
               onClick={() => void handleCopy()}
               aria-label="Copy assistant response"
-              className="inline-flex items-center gap-1.5 rounded-xs px-2 py-1 text-[11px] font-medium text-editorial-blue hover:bg-sand/70"
+              className="inline-flex items-center gap-1.5 rounded-[6px] px-2 py-1 text-[11px] font-medium text-editorial-blue transition-colors hover:bg-[var(--bx-glass-hover)]"
             >
               {copied ? (
                 <>
@@ -102,10 +102,10 @@ export function ChatMessageBubble({ message }: ChatMessageBubbleProps) {
 
       {isUser && (
         <div
-          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-editorial-blue bg-editorial-blue text-surface"
+          className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-white/15 bg-[var(--bx-glass-sidebar)] text-[#FFFFFF] backdrop-blur-sm"
           aria-hidden="true"
         >
-          <User className="h-4 w-4 text-coral" />
+          <User className="h-4 w-4 text-[#FFFFFF]" />
         </div>
       )}
     </motion.article>

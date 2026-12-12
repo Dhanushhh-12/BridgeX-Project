@@ -14,11 +14,18 @@ import {
   MODEL_EVALUATION,
   SHAP_BASELINE_DAYS,
 } from '../../data/mlModelMetadata'
+import {
+  CHART_AXIS_TICK,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../../lib/theme'
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui'
 
 const EVAL_CHART_DATA = [
-  { metric: 'MAE (days)', value: MODEL_EVALUATION.metrics.maeDays, fill: '#183153' },
-  { metric: 'RMSE (days)', value: MODEL_EVALUATION.metrics.rmseDays, fill: '#F0785F' },
+  { metric: 'MAE (days)', value: MODEL_EVALUATION.metrics.maeDays, fill: '#C0C0C0' },
+  { metric: 'RMSE (days)', value: MODEL_EVALUATION.metrics.rmseDays, fill: '#242424' },
 ]
 
 export function ModelPerformanceAndShap() {
@@ -87,30 +94,27 @@ export function ModelPerformanceAndShap() {
                 layout="vertical"
                 margin={{ top: 6, right: 24, left: 16, bottom: 6 }}
               >
-                <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" horizontal={false} />
+                <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" horizontal={false} />
                 <XAxis
                   type="number"
                   domain={[0, 2]}
                   unit="d"
-                  tick={{ fill: '#292D32', fontSize: 11 }}
-                  axisLine={{ stroke: '#DED7CB' }}
+                  tick={CHART_AXIS_TICK}
+                  axisLine={{ stroke: CHART_GRID_STROKE }}
                 />
                 <YAxis
                   type="category"
                   dataKey="metric"
                   width={90}
-                  tick={{ fill: '#183153', fontSize: 12, fontWeight: 600 }}
+                  tick={{ fill: '#242424', fontSize: 12, fontWeight: 600 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
                   formatter={(v) => [`${v ?? 0} days`, 'Test Error']}
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#DED7CB',
-                    borderRadius: '4px',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                 />
                 <Bar dataKey="value" barSize={24} radius={[0, 2, 2, 0]}>
                   {EVAL_CHART_DATA.map((entry) => (
@@ -135,7 +139,7 @@ export function ModelPerformanceAndShap() {
       <Card className="flex flex-col">
         <CardHeader>
           <div>
-            <CardTitle>SHAP Feature Importance (explain.py)</CardTitle>
+            <CardTitle>SHAP Feature Importance</CardTitle>
             <CardDescription>
               Global mean |SHAP| impact in days across 1,000 sample tasks (baseline:{' '}
               <strong>{SHAP_BASELINE_DAYS} days</strong>).
@@ -154,31 +158,28 @@ export function ModelPerformanceAndShap() {
                 layout="vertical"
                 margin={{ top: 4, right: 24, left: 20, bottom: 4 }}
               >
-                <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" horizontal={false} />
+                <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" horizontal={false} />
                 <XAxis
                   type="number"
                   unit="d"
-                  tick={{ fill: '#292D32', fontSize: 11 }}
-                  axisLine={{ stroke: '#DED7CB' }}
+                  tick={CHART_AXIS_TICK}
+                  axisLine={{ stroke: CHART_GRID_STROKE }}
                 />
                 <YAxis
                   type="category"
                   dataKey="label"
                   width={130}
-                  tick={{ fill: '#183153', fontSize: 11, fontWeight: 500 }}
+                  tick={{ fill: '#242424', fontSize: 11, fontWeight: 500 }}
                   axisLine={false}
                   tickLine={false}
                 />
                 <Tooltip
                   formatter={(v) => [`± ${Number(v ?? 0).toFixed(2)} days`, 'Avg |SHAP| Impact']}
-                  contentStyle={{
-                    backgroundColor: '#FFFFFF',
-                    borderColor: '#DED7CB',
-                    borderRadius: '4px',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                 />
-                <Bar dataKey="meanAbsShapDays" fill="#183153" radius={[0, 2, 2, 0]} />
+                <Bar dataKey="meanAbsShapDays" fill="#242424" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -198,10 +199,9 @@ export function ModelPerformanceAndShap() {
           <div className="flex items-start gap-2 rounded-sm border border-border-neutral bg-sand/50 p-3 text-xs text-charcoal">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
             <p>
-              <strong className="text-editorial-blue">Explainability Limitation:</strong> Chart
-              above uses verified global values from <code>explain.py</code>. Per-request individual
-              SHAP waterfall values for custom form submissions are not yet returned by{' '}
-              <code>POST /predict</code> and are not fabricated here.
+              <strong className="text-editorial-blue">Explainability Note:</strong> Chart above uses
+              verified global feature attribution values. Per-request individual SHAP waterfall values
+              for custom form submissions are evaluated only when local explanation data is requested.
             </p>
           </div>
         </CardContent>

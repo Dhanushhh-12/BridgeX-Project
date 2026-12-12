@@ -35,14 +35,15 @@ interface ColorTokenSpec {
 }
 
 const COLOR_SPECS: ColorTokenSpec[] = [
-  { id: 'ivory', name: 'Warm Ivory', hex: '#F5F0E6', cssVar: '--bx-ivory', ratio: '65%', usage: 'Main application background' },
-  { id: 'blue', name: 'Deep Editorial Blue', hex: '#183153', cssVar: '--bx-blue', ratio: '25%', usage: 'Navigation, headings, headers' },
-  { id: 'coral', name: 'Coral Orange', hex: '#F0785F', cssVar: '--bx-coral', ratio: '10%', usage: 'Primary actions & critical indicators' },
-  { id: 'sand', name: 'Soft Sand', hex: '#E8DFD0', cssVar: '--bx-sand', ratio: 'Support', usage: 'Secondary bands & table headers' },
-  { id: 'charcoal', name: 'Charcoal', hex: '#292D32', cssVar: '--bx-charcoal', ratio: 'Support', usage: 'Primary body typography' },
-  { id: 'sage', name: 'Muted Sage', hex: '#8B9B91', cssVar: '--bx-sage', ratio: 'Support', usage: 'Secondary dots & quiet indicators' },
-  { id: 'white', name: 'White', hex: '#FFFFFF', cssVar: '--bx-white', ratio: 'Support', usage: 'Elevated card surfaces' },
-  { id: 'border', name: 'Border', hex: '#DED7CB', cssVar: '--bx-border', ratio: 'Support', usage: '1px structural hairline borders' },
+  { id: 'white', name: 'White', hex: '#FFFFFF', cssVar: '--bx-white-pure', ratio: '60%', usage: 'Cards, inputs, tables, modals, primary elevated panels' },
+  { id: 'black', name: 'Light Black', hex: '#242424', cssVar: '--bx-black', ratio: '20%', usage: 'Headings, body text, floating sidebar capsule, primary buttons' },
+  { id: 'silver', name: 'Silver', hex: '#C0C0C0', cssVar: '--bx-silver', ratio: '15%', usage: 'Borders, dividers, subtle outlines, secondary chart series' },
+  { id: 'charcoal', name: 'Charcoal', hex: '#383838', cssVar: '--bx-charcoal', ratio: 'Support', usage: 'Button hover/pressed states, active hover indicators' },
+  { id: 'light-silver', name: 'Light Silver', hex: '#E8E8E8', cssVar: '--bx-light-silver', ratio: 'Support', usage: 'Table headers, card borders, input tracks, hover surfaces' },
+  { id: 'background', name: 'Background Grey', hex: '#F5F5F5', cssVar: '--bx-bg', ratio: '5%', usage: 'Main application canvas and sticky header background' },
+  { id: 'success', name: 'Muted Green', hex: '#4A7C59', cssVar: '--bx-status-success', ratio: 'Status', usage: 'Completed & healthy status communication' },
+  { id: 'warning', name: 'Muted Amber', hex: '#B7791F', cssVar: '--bx-status-warning', ratio: 'Status', usage: 'Caution & threshold warning indicators' },
+  { id: 'danger', name: 'Muted Red', hex: '#B84A39', cssVar: '--bx-status-danger', ratio: 'Status', usage: 'At-risk & validation error states' },
 ]
 
 const TOKEN_FILTER_OPTIONS = [
@@ -218,7 +219,7 @@ export function DesignSystemPage() {
             <div className="pt-4">
               <p className="bx-label">Body Copy (.bx-body)</p>
               <p className="bx-body mt-1 max-w-2xl">
-                Readable 15px Charcoal typography on Warm Ivory and White surfaces with tabular numbers (<code>1,240.50 days</code>).
+                Readable 15px Light Black typography on White and Background Neutral surfaces with tabular numbers (<code>1,240.50 days</code>).
               </p>
             </div>
           </CardContent>
@@ -287,8 +288,8 @@ export function DesignSystemPage() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="Step 14.3 Reference"
-        title="Editorial Design System"
-        description="Reusable, accessible React + TypeScript primitives built on 65% Warm Ivory, 25% Deep Editorial Blue, and 10% Coral Orange."
+        title="Monochrome Design System"
+        description="Reusable, accessible React + TypeScript primitives built on 60% White, 20% Light Black, 15% Silver, and 5% Background Grey."
         breadcrumbs={[{ label: 'Settings', to: '/settings' }, { label: 'Design System' }]}
         actions={
           <Button variant="primary" leftIcon={<SlidersHorizontal className="h-4 w-4" />} onClick={() => setModalOpen(true)}>
@@ -345,8 +346,8 @@ export function DesignSystemPage() {
       >
         <div className="space-y-3 text-sm leading-relaxed text-charcoal">
           <p>
-            Every UI control uses crisp <code>2px–4px</code> corners, <code>1px solid #DED7CB</code> hairline borders,
-            visible Deep Editorial Blue focus rings, and system-native <code>prefers-reduced-motion</code> support.
+            Every UI control uses consistent <code>4px–6px</code> corners, <code>1px solid #E8E8E8</code> Light Silver borders,
+            visible Light Black focus rings, and system-native <code>prefers-reduced-motion</code> support.
           </p>
         </div>
       </Modal>

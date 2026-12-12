@@ -50,8 +50,7 @@ export function WeatherRiskIndicators({ weather, status }: WeatherRiskIndicators
             </>
           ) : (
             <p className="text-charcoal/75">
-              Waiting for live <code>GET /weather</code> rainfall measurements before calculating
-              concern level.
+              Waiting for live rainfall measurements before calculating risk level.
             </p>
           )}
         </CardContent>
@@ -68,17 +67,15 @@ export function WeatherRiskIndicators({ weather, status }: WeatherRiskIndicators
         </CardHeader>
         <CardContent className="space-y-2 text-xs text-charcoal/85">
           <CardDescription className="mt-0 text-charcoal/85">
-            Wind speed data is not currently fetched by <code>weather.py</code> or returned by{' '}
-            <code>GET /weather</code>.
+            Wind speed data is not included in the current live weather forecast feed.
           </CardDescription>
           <p className="text-[11px] text-charcoal/75">
-            Requires adding <code>wind_speed_10m_max</code> to Open-Meteo daily parameters before a
-            wind threshold indicator can be computed honestly.
+            Surface wind indicators remain hidden until wind speed telemetry is enabled.
           </p>
         </CardContent>
       </Card>
 
-      {/* 3. Temperature Concern (Honest Unavailable State — Requires weather.py update) */}
+      {/* 3. Temperature Concern */}
       <Card variant="sand">
         <CardHeader>
           <div className="flex items-center gap-2">
@@ -89,12 +86,10 @@ export function WeatherRiskIndicators({ weather, status }: WeatherRiskIndicators
         </CardHeader>
         <CardContent className="space-y-2 text-xs text-charcoal/85">
           <CardDescription className="mt-0 text-charcoal/85">
-            Air temperature data is not currently fetched by <code>weather.py</code> or returned by{' '}
-            <code>GET /weather</code>.
+            Air temperature data is not included in the current live weather forecast feed.
           </CardDescription>
           <p className="text-[11px] text-charcoal/75">
-            Requires adding <code>temperature_2m_max</code> / <code>temperature_2m_min</code> to
-            Open-Meteo daily parameters before thermal curing alerts can be calculated.
+            Thermal curing indicators remain hidden until temperature telemetry is enabled.
           </p>
         </CardContent>
       </Card>

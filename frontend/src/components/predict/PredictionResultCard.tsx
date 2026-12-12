@@ -39,11 +39,15 @@ export function PredictionResultCard({
         <div>
           <CardTitle>Prediction Output</CardTitle>
           <CardDescription>
-            Live XGBoost inference returned by <code>POST /predict</code>.
+            Live XGBoost task duration inference.
           </CardDescription>
         </div>
         <Badge variant={status === 'ready' ? 'info' : status === 'error' ? 'critical' : 'neutral'} showDot>
-          {status === 'ready' ? 'LIVE ML RESULT' : status === 'error' ? 'API Error' : 'Ready'}
+          {status === 'ready'
+            ? 'LIVE API DATA'
+            : status === 'error'
+              ? 'SERVICE UNAVAILABLE'
+              : 'Ready'}
         </Badge>
       </CardHeader>
 
@@ -52,26 +56,26 @@ export function PredictionResultCard({
           <EmptyState
             icon={<Clock className="h-5 w-5 text-editorial-blue" />}
             title="Submit Task Inputs to Predict"
-            description="Fill out the 7 task parameters on the left and click Predict Actual Duration to invoke models/delay_predictor.pkl."
+            description="Fill out the 7 task parameters on the left and click Predict Actual Duration to run live estimation."
           />
         )}
 
         {status === 'loading' && (
-          <LoadingIndicator label="Running XGBoost regression on FastAPI backend..." />
+          <LoadingIndicator label="Running XGBoost regression estimate..." />
         )}
 
         {status === 'error' && (
           <ErrorState
             title={
               errorStatusCode === 503
-                ? 'ML Model Unavailable (HTTP 503)'
+                ? 'Prediction Model Unavailable'
                 : errorStatusCode === 422 || errorStatusCode === 400
                   ? 'Input Validation Rejected'
                   : 'Prediction Request Failed'
             }
             message={
               errorMessage ??
-              'Unable to reach POST /predict. Ensure the FastAPI server and models/delay_predictor.pkl are available.'
+              'The prediction model is temporarily unavailable. Please try again in a moment.'
             }
             action={
               <Button size="sm" variant="primary" onClick={onRetry}>
@@ -84,14 +88,14 @@ export function PredictionResultCard({
         {status === 'ready' && input && result && varianceDays !== null && (
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-sm border border-editorial-blue bg-editorial-blue px-4 py-3 text-surface">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-sand">
+              <div className="rounded-sm border border-[#383838] bg-[#242424] px-4 py-3 text-[#FFFFFF]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#C0C0C0]">
                   Predicted Actual Duration
                 </p>
-                <p className="mt-1 text-2xl font-semibold bx-tabular">
+                <p className="mt-1 text-2xl font-semibold text-[#FFFFFF] bx-tabular">
                   {result.predicted_value.toFixed(1)} {result.units}
                 </p>
-                <p className="mt-0.5 text-[11px] text-sand/85">Target: {result.target}</p>
+                <p className="mt-0.5 text-[11px] text-[#E8E8E8]">Target: {result.target}</p>
               </div>
 
               <div className="rounded-sm border border-border-neutral bg-ivory/70 px-4 py-3">
@@ -105,9 +109,8 @@ export function PredictionResultCard({
               <div className="rounded-sm border border-border-neutral bg-ivory/70 px-4 py-3">
                 <p className="bx-label">Duration Difference</p>
                 <p
-                  className={`mt-1 text-2xl font-semibold bx-tabular ${
-                    varianceDays > 0 ? 'text-coral' : 'text-editorial-blue'
-                  }`}
+                  className={`mt-1 text-2xl font-semibold bx-tabular ${varianceDays > 0 ? 'text-coral' : 'text-editorial-blue'
+                    }`}
                 >
                   {varianceDays > 0 ? `+${varianceDays.toFixed(1)}` : varianceDays.toFixed(1)} days
                 </p>

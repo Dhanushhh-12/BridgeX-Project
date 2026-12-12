@@ -111,7 +111,7 @@ export function ProjectInfoPanel({
               <span className="bx-label">
                 {project.project_code} · {project.project_type}
               </span>
-              {project.is_demo_reference && <Badge variant="neutral">Seeded SQLite Record</Badge>}
+              {project.is_demo_reference && <Badge variant="neutral">Seeded Reference</Badge>}
             </div>
             <CardTitle className="mt-1 truncate">{project.name}</CardTitle>
             <CardDescription className="truncate">{project.corridor}</CardDescription>
@@ -135,10 +135,10 @@ export function ProjectInfoPanel({
                   width: `${Math.min(100, Math.max(0, project.actual_progress_pct))}%`,
                   backgroundColor:
                     project.status === 'At Risk'
-                      ? '#F0785F'
+                      ? '#B84A39'
                       : project.status === 'Completed'
-                        ? '#8B9B91'
-                        : '#183153',
+                        ? '#4A7C59'
+                        : '#242424',
                 }}
               />
             </div>
@@ -300,11 +300,10 @@ export function ProjectInfoPanel({
                       onFocusZone(zone.id)
                     }}
                     aria-pressed={isSelected}
-                    className={`flex items-center justify-between rounded-sm border px-2.5 py-1.5 text-left text-xs transition-colors ${
-                      isSelected
-                        ? 'border-editorial-blue bg-sand font-semibold text-editorial-blue'
-                        : 'border-border-neutral bg-surface hover:bg-ivory'
-                    }`}
+                    className={`flex items-center justify-between rounded-sm border px-2.5 py-1.5 text-left text-xs transition-colors ${isSelected
+                      ? 'border-editorial-blue bg-sand font-semibold text-editorial-blue'
+                      : 'border-border-neutral bg-surface hover:bg-ivory'
+                      }`}
                   >
                     <span className="flex min-w-0 items-center gap-1.5 truncate">
                       {zone.visualState === 'completed' ? (

@@ -55,12 +55,14 @@ export function Input({
           aria-invalid={Boolean(error) || undefined}
           aria-describedby={describedBy}
           className={cn(
-            'h-10 w-full rounded-sm border bg-surface px-3 text-sm text-charcoal placeholder:text-charcoal/50',
+            'h-10 w-full rounded-[8px] border bg-[var(--bx-glass-input)] px-3 text-sm text-[var(--bx-black)] placeholder:text-[var(--bx-muted)]/85 backdrop-blur-sm',
             'transition-colors duration-150',
-            'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-editorial-blue',
-            'disabled:cursor-not-allowed disabled:bg-sand/50 disabled:text-charcoal/60',
+            'focus-visible:border-[#4680ff] focus-visible:bg-[var(--bx-glass-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4680ff]/20',
+            'disabled:cursor-not-allowed disabled:bg-[var(--bx-glass-card-subtle)] disabled:text-[var(--bx-muted)]',
             Boolean(leftAddon) && 'pl-9',
-            error ? 'border-coral' : 'border-border-neutral hover:border-editorial-blue/50',
+            error
+              ? 'border-[#f44336]'
+              : 'border-[var(--bx-glass-border)] hover:border-[#4680ff]/45',
             className,
           )}
           {...rest}

@@ -40,8 +40,8 @@ export function ModulePlaceholderPage({ item }: ModulePlaceholderPageProps) {
               </CardDescription>
             </div>
           </div>
-          <Badge variant="warning" showDot>
-            Scheduled: {item.plannedStep}
+          <Badge variant="info" showDot>
+            Active Workspace Module
           </Badge>
         </CardHeader>
 
@@ -54,8 +54,8 @@ export function ModulePlaceholderPage({ item }: ModulePlaceholderPageProps) {
           </div>
 
           <div className="rounded-sm border border-border-neutral bg-ivory/60 p-4">
-            <p className="bx-label">Planned Backend Connection</p>
-            <p className="mt-1.5 font-mono text-xs text-charcoal">{item.backendBinding}</p>
+            <p className="bx-label">Module Summary</p>
+            <p className="mt-1.5 text-xs text-charcoal">{item.subtitle}</p>
           </div>
         </CardContent>
       </Card>
@@ -64,9 +64,8 @@ export function ModulePlaceholderPage({ item }: ModulePlaceholderPageProps) {
         <CardContent className="flex items-start gap-3 pt-0">
           <Layers className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p className="text-xs leading-relaxed text-charcoal">
-            Per Step 14.4 scope, no fake project metrics or mock predictions are shown here. Real
-            FastAPI endpoints, database views, charts, and interactive forms connect progressively
-            starting in Steps 14.5+.
+            Use the navigation bar above to open active platform modules or return to Executive
+            Overview.
           </p>
         </CardContent>
       </Card>

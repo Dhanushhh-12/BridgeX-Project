@@ -52,10 +52,10 @@ export function Tooltip({
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}
             transition={{ duration: 0.12 }}
-            style={{ boxShadow: 'var(--bx-shadow-subtle)' }}
+            style={{ boxShadow: 'var(--bx-shadow-glass)' }}
             className={cn(
               'pointer-events-none absolute z-50 w-max max-w-[240px]',
-              'rounded-xs border border-editorial-blue bg-editorial-blue px-2.5 py-1.5 text-xs font-medium text-surface',
+              'rounded-[8px] border border-white/15 bg-[var(--bx-glass-sidebar)] px-2.5 py-1.5 text-xs font-medium text-[#FFFFFF] backdrop-blur-md',
               PLACEMENT_CLASSES[placement],
             )}
           >

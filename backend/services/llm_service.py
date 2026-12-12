@@ -7,6 +7,7 @@ open-source model (qwen2.5:0.5b). Never calls external paid AI APIs.
 """
 
 import logging
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import httpx
@@ -130,3 +131,83 @@ def generate_chat_response(
         raise LLMServiceError("Local AI model returned an empty response.")
 
     return reply_text
+
+
+def check_ollama_status(timeout_seconds: float = 1.5) -> dict:
+    """
+    Actively probe local Ollama /api/tags and verify the configured model exists.
+    Never throws; always returns a truthful status payload and UTC timestamp.
+    """
+    checked_at = datetime.now(timezone.utc).isoformat()
+    try:
+        _ensure_localhost_only(OLLAMA_HOST)
+    except LocalLLMUnavailableError as exc:
+        return {
+            "status": "unavailable",
+            "available": False,
+            "model": OLLAMA_MODEL,
+            "model_available": False,
+            "installed_models_count": 0,
+            "detail": str(exc),
+            "checked_at": checked_at,
+        }
+
+    tags_url = f"{OLLAMA_HOST.rstrip('/')}/api/tags"
+    try:
+        resp = httpx.get(tags_url, timeout=timeout_seconds)
+        resp.raise_for_status()
+        payload = resp.json() if resp.content else {}
+    except (httpx.ConnectError, httpx.TimeoutException, ConnectionError, OSError):
+        return {
+            "status": "unavailable",
+            "available": False,
+            "model": OLLAMA_MODEL,
+            "model_available": False,
+            "installed_models_count": 0,
+            "detail": "Local Ollama service is not reachable on localhost.",
+            "checked_at": checked_at,
+        }
+    except Exception:
+        return {
+            "status": "unavailable",
+            "available": False,
+            "model": OLLAMA_MODEL,
+            "model_available": False,
+            "installed_models_count": 0,
+            "detail": "Local Ollama service returned an unexpected status response.",
+            "checked_at": checked_at,
+        }
+
+    models_raw = payload.get("models") if isinstance(payload, dict) else []
+    model_names = [
+        str(m.get("name") or m.get("model") or "").strip()
+        for m in (models_raw or [])
+        if isinstance(m, dict)
+    ]
+    configured_lower = OLLAMA_MODEL.strip().lower()
+    model_found = any(
+        name.lower() == configured_lower or name.lower().startswith(f"{configured_lower}:")
+        for name in model_names
+        if name
+    )
+
+    if not model_found:
+        return {
+            "status": "degraded",
+            "available": True,
+            "model": OLLAMA_MODEL,
+            "model_available": False,
+            "installed_models_count": len(model_names),
+            "detail": f"Ollama is running, but configured model '{OLLAMA_MODEL}' is not pulled.",
+            "checked_at": checked_at,
+        }
+
+    return {
+        "status": "healthy",
+        "available": True,
+        "model": OLLAMA_MODEL,
+        "model_available": True,
+        "installed_models_count": len(model_names),
+        "detail": f"Local Ollama ready with model '{OLLAMA_MODEL}'.",
+        "checked_at": checked_at,
+    }

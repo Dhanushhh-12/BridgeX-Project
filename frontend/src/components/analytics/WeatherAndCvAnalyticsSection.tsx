@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react'
 import { CloudRain, Eye, RefreshCw, Thermometer } from 'lucide-react'
 import {
   Area,
@@ -9,6 +10,13 @@ import {
   YAxis,
 } from 'recharts'
 import { SAVED_CV_REPORTS, type SavedCvReportSummary } from '../../data/analyticsDataset'
+import {
+  CHART_AXIS_TICK,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../../lib/theme'
 import type { WeatherResponse } from '../../types/api'
 import {
   Badge,
@@ -34,7 +42,7 @@ export interface WeatherAndCvAnalyticsSectionProps {
   reduceMotion: boolean
 }
 
-export function WeatherAndCvAnalyticsSection({
+export const WeatherAndCvAnalyticsSection = memo(function WeatherAndCvAnalyticsSection({
   siteLabel,
   weatherStatus,
   weather,
@@ -42,47 +50,59 @@ export function WeatherAndCvAnalyticsSection({
   onRetryWeather,
   reduceMotion,
 }: WeatherAndCvAnalyticsSectionProps) {
-  const cvColumns: TableColumn<SavedCvReportSummary>[] = [
-    {
-      key: 'reportName',
-      header: 'Saved Report File',
-      render: (row) => (
-        <div>
-          <p className="font-mono text-xs font-semibold text-editorial-blue">{row.reportName}</p>
-          <p className="text-[11px] text-charcoal/70">{row.photoPairLabel}</p>
-        </div>
-      ),
-    },
-    {
-      key: 'recordedAt',
-      header: 'Timestamp',
-      render: (row) => <span className="font-mono text-xs">{row.recordedAt}</span>,
-    },
-    {
-      key: 'imageDiffScorePct',
-      header: 'Image Diff',
-      align: 'right',
-      render: (row) => <span className="font-mono text-xs">{row.imageDiffScorePct.toFixed(1)}%</span>,
-    },
-    {
-      key: 'semanticRegionChangePct',
-      header: 'Semantic Shift',
-      align: 'right',
-      render: (row) => (
-        <span className="font-mono text-xs">{row.semanticRegionChangePct.toFixed(2)}%</span>
-      ),
-    },
-    {
-      key: 'visibleChangesSummary',
-      header: 'Top Observed ADE20K Shifts',
-      render: (row) => <span className="text-xs text-charcoal/85">{row.visibleChangesSummary}</span>,
-    },
-    {
-      key: 'validationStatus',
-      header: 'Engineer Status',
-      render: (row) => <Badge variant="warning">{row.validationStatus}</Badge>,
-    },
-  ]
+  const weatherChartData = useMemo(
+    () =>
+      (weather?.daily_forecast ?? []).map((d) => ({
+        date: d.date.slice(5),
+        rainfall: d.rainfall_mm,
+      })),
+    [weather],
+  )
+
+  const cvColumns: TableColumn<SavedCvReportSummary>[] = useMemo(
+    () => [
+      {
+        key: 'reportName',
+        header: 'Saved Report File',
+        render: (row) => (
+          <div>
+            <p className="font-mono text-xs font-semibold text-editorial-blue">{row.reportName}</p>
+            <p className="text-[11px] text-charcoal/70">{row.photoPairLabel}</p>
+          </div>
+        ),
+      },
+      {
+        key: 'recordedAt',
+        header: 'Timestamp',
+        render: (row) => <span className="font-mono text-xs">{row.recordedAt}</span>,
+      },
+      {
+        key: 'imageDiffScorePct',
+        header: 'Image Diff',
+        align: 'right',
+        render: (row) => <span className="font-mono text-xs">{row.imageDiffScorePct.toFixed(1)}%</span>,
+      },
+      {
+        key: 'semanticRegionChangePct',
+        header: 'Semantic Shift',
+        align: 'right',
+        render: (row) => (
+          <span className="font-mono text-xs">{row.semanticRegionChangePct.toFixed(2)}%</span>
+        ),
+      },
+      {
+        key: 'visibleChangesSummary',
+        header: 'Top Observed ADE20K Shifts',
+        render: (row) => <span className="text-xs text-charcoal/85">{row.visibleChangesSummary}</span>,
+      },
+      {
+        key: 'validationStatus',
+        header: 'Engineer Status',
+        render: (row) => <Badge variant="warning">{row.validationStatus}</Badge>,
+      },
+    ],
+    [],
+  )
 
   return (
     <div className="space-y-6">
@@ -93,11 +113,24 @@ export function WeatherAndCvAnalyticsSection({
             <div>
               <CardTitle>Live Rainfall Trend Analytics</CardTitle>
               <CardDescription>
-                Open-Meteo daily rainfall curve for {siteLabel} (<code>GET /weather</code>).
+                Open-Meteo daily rainfall trend for {siteLabel}.
               </CardDescription>
             </div>
-            <Badge variant={weatherStatus === 'ready' ? 'info' : 'neutral'} showDot>
-              {weatherStatus === 'ready' ? 'LIVE OPEN-METEO' : 'Weather API'}
+            <Badge
+              variant={
+                weatherStatus === 'ready'
+                  ? 'info'
+                  : weatherStatus === 'error'
+                    ? 'critical'
+                    : 'neutral'
+              }
+              showDot
+            >
+              {weatherStatus === 'ready'
+                ? 'LIVE API DATA'
+                : weatherStatus === 'error'
+                  ? 'SERVICE UNAVAILABLE'
+                  : 'Weather API'}
             </Badge>
           </CardHeader>
 
@@ -126,19 +159,19 @@ export function WeatherAndCvAnalyticsSection({
             {weatherStatus === 'ready' && weather && (
               <>
                 <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-sm border border-border-neutral bg-ivory/70 p-3">
+                  <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
                     <p className="bx-label">Window Rainfall</p>
                     <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
                       {weather.total_rainfall_mm.toFixed(1)} {weather.units}
                     </p>
                   </div>
-                  <div className="rounded-sm border border-border-neutral bg-ivory/70 p-3">
+                  <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
                     <p className="bx-label">Rainy Days</p>
                     <p className="mt-1 text-lg font-semibold text-coral bx-tabular">
                       {weather.rainy_days_count} / {weather.forecast_days}
                     </p>
                   </div>
-                  <div className="rounded-sm border border-border-neutral bg-ivory/70 p-3">
+                  <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
                     <p className="bx-label">Threshold</p>
                     <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
                       &ge; {weather.rain_threshold_mm} mm
@@ -149,32 +182,28 @@ export function WeatherAndCvAnalyticsSection({
                 <div className="h-[205px] w-full" aria-label="Rainfall forecast area trend chart">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
-                      data={weather.daily_forecast.map((d) => ({
-                        date: d.date.slice(5),
-                        rainfall: d.rainfall_mm,
-                      }))}
+                      data={weatherChartData}
                       margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
                     >
-                      <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="date" tick={{ fill: '#292D32', fontSize: 11 }} axisLine={{ stroke: '#DED7CB' }} />
-                      <YAxis unit="mm" tick={{ fill: '#292D32', fontSize: 11 }} axisLine={false} />
+                      <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="date" tick={CHART_AXIS_TICK} axisLine={{ stroke: CHART_GRID_STROKE }} />
+                      <YAxis unit="mm" tick={CHART_AXIS_TICK} axisLine={false} />
                       <Tooltip
                         formatter={(v) => [`${v ?? 0} mm`, 'Precipitation']}
-                        contentStyle={{
-                          backgroundColor: '#FFFFFF',
-                          borderColor: '#DED7CB',
-                          borderRadius: '4px',
-                          fontSize: '12px',
-                        }}
+                        contentStyle={CHART_TOOLTIP_STYLE}
+                        itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                        labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                       />
                       <Area
                         type="monotone"
                         dataKey="rainfall"
                         name="Daily Rainfall (mm)"
-                        stroke="#183153"
-                        fill="#183153"
-                        fillOpacity={0.2}
+                        stroke="#4680ff"
+                        fill="#04a9f5"
+                        fillOpacity={0.28}
                         strokeWidth={2}
+                        dot={{ r: 3, fill: '#4680ff' }}
+                        activeDot={{ r: 5, fill: '#00bcd4' }}
                         isAnimationActive={!reduceMotion}
                       />
                     </AreaChart>
@@ -205,8 +234,8 @@ export function WeatherAndCvAnalyticsSection({
           <CardContent className="flex-1 flex items-center">
             <EmptyState
               icon={<Thermometer className="h-5 w-5 text-sage" />}
-              title="Temperature Not Provided by weather.py"
-              description="Open-Meteo integration currently requests daily=precipitation_sum only. Temperature trend charts remain withheld until weather.py fetches temperature_2m_max/min."
+              title="Temperature Telemetry Unavailable"
+              description="Current weather integration provides daily rainfall totals only. Temperature trend charts remain hidden until temperature telemetry is enabled."
             />
           </CardContent>
         </Card>
@@ -220,8 +249,8 @@ export function WeatherAndCvAnalyticsSection({
             <div>
               <CardTitle>Computer Vision Comparison Archive</CardTitle>
               <CardDescription>
-                Verified visual comparison metrics read from <code>data/images/reports/*.csv</code>{' '}
-                (AI pixel observations only—never verified completion percentages).
+                Verified visual comparison metrics from saved inspection reports (AI pixel
+                observations only—never verified completion percentages).
               </CardDescription>
             </div>
           </div>
@@ -238,4 +267,4 @@ export function WeatherAndCvAnalyticsSection({
       </Card>
     </div>
   )
-}
+})

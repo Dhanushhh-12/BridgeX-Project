@@ -10,19 +10,19 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 }
 
 const BADGE_CLASSES: Record<BadgeVariant, string> = {
-  neutral: 'bg-sand text-charcoal border-border-neutral',
-  info: 'bg-editorial-blue text-surface border-editorial-blue',
-  success: 'bg-ivory text-editorial-blue border-sage',
-  warning: 'bg-sand text-editorial-blue border-coral/70',
-  critical: 'bg-coral text-editorial-blue border-coral',
+  neutral: 'bg-[var(--bx-glass-card-subtle)] text-[var(--bx-muted)] border-[var(--bx-glass-border)] backdrop-blur-xs',
+  info: 'bg-[#4680ff]/12 text-[#346ce6] border-[#4680ff]/30',
+  success: 'bg-[#4caf50]/14 text-[#2e7d32] border-[#4caf50]/30',
+  warning: 'bg-[#f59300]/14 text-[#b26a00] border-[#f59300]/30',
+  critical: 'bg-[#f44336]/14 text-[#d32f2f] border-[#f44336]/30',
 }
 
 const DOT_CLASSES: Record<BadgeVariant, string> = {
-  neutral: 'bg-charcoal/70',
-  info: 'bg-surface',
-  success: 'bg-sage',
-  warning: 'bg-coral',
-  critical: 'bg-editorial-blue',
+  neutral: 'bg-[#7c8798]',
+  info: 'bg-[#4680ff]',
+  success: 'bg-[#4caf50]',
+  warning: 'bg-[#f59300]',
+  critical: 'bg-[#f44336]',
 }
 
 export function Badge({
@@ -35,7 +35,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-xs border px-2 py-0.5 text-xs font-semibold tracking-wide',
+        'inline-flex items-center gap-1.5 rounded-[6px] border px-2 py-0.5 text-xs font-semibold tracking-wide',
         BADGE_CLASSES[variant],
         className,
       )}

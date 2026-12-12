@@ -29,12 +29,12 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
   canvas.height = 512
   const ctx = canvas.getContext('2d')
   if (ctx) {
-    // Ocean background in soft editorial slate-ivory tint
-    ctx.fillStyle = '#E8DFD0'
+    // Ocean background in Light Silver tint
+    ctx.fillStyle = '#E8E8E8'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-    // Subtle longitude/latitude grid lines
-    ctx.strokeStyle = 'rgba(24, 49, 83, 0.16)'
+    // Subtle longitude/latitude grid lines in Light Black / Silver tint
+    ctx.strokeStyle = 'rgba(36, 36, 36, 0.16)'
     ctx.lineWidth = 1
     for (let lon = -180; lon <= 180; lon += 15) {
       const x = ((lon + 180) / 360) * canvas.width
@@ -51,15 +51,15 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
       ctx.stroke()
     }
 
-    // Equator highlight
-    ctx.strokeStyle = 'rgba(24, 49, 83, 0.35)'
+    // Equator Charcoal highlight
+    ctx.strokeStyle = 'rgba(56, 56, 56, 0.45)'
     ctx.lineWidth = 1.5
     ctx.beginPath()
     ctx.moveTo(0, canvas.height / 2)
     ctx.lineTo(canvas.width, canvas.height / 2)
     ctx.stroke()
 
-    // India / Eurasia / Major continental reference silhouettes (stylized editorial bands)
+    // India / Eurasia / Major continental reference silhouettes
     const drawRegion = (pts: Array<[number, number]>, fill: string) => {
       ctx.fillStyle = fill
       ctx.beginPath()
@@ -73,7 +73,6 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
       ctx.fill()
     }
 
-    // Simplified illustrative landmass silhouettes for spatial context
     drawRegion(
       [
         [68, 24],
@@ -84,7 +83,7 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
         [77, 8],
         [72, 19],
       ],
-      '#183153',
+      '#242424',
     )
     drawRegion(
       [
@@ -96,7 +95,7 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
         [60, 26],
         [38, 34],
       ],
-      'rgba(24, 49, 83, 0.42)',
+      'rgba(56, 56, 56, 0.36)',
     )
     drawRegion(
       [
@@ -108,7 +107,7 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
         [8, 4],
         [-16, 15],
       ],
-      'rgba(24, 49, 83, 0.38)',
+      'rgba(56, 56, 56, 0.28)',
     )
     drawRegion(
       [
@@ -118,7 +117,7 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
         [-108, 20],
         [-124, 42],
       ],
-      'rgba(24, 49, 83, 0.36)',
+      'rgba(56, 56, 56, 0.28)',
     )
     drawRegion(
       [
@@ -128,7 +127,7 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
         [-72, -52],
         [-80, -18],
       ],
-      'rgba(24, 49, 83, 0.36)',
+      'rgba(56, 56, 56, 0.28)',
     )
     drawRegion(
       [
@@ -137,7 +136,7 @@ function createEditorialGlobeTexture(): THREE.CanvasTexture {
         [148, -38],
         [116, -34],
       ],
-      'rgba(24, 49, 83, 0.36)',
+      'rgba(56, 56, 56, 0.28)',
     )
   }
 
@@ -229,7 +228,7 @@ export function ProjectGlobe({
     return () => {
       if (corridorLine) {
         corridorLine.geometry.dispose()
-        ;(corridorLine.material as THREE.Material).dispose()
+          ; (corridorLine.material as THREE.Material).dispose()
       }
     }
   }, [corridorLine])

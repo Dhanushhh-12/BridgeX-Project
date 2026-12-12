@@ -1,4 +1,5 @@
-import { AlertTriangle, Clock, Info, RefreshCw } from 'lucide-react'
+import { memo, useMemo } from 'react'
+import { Clock, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { PredictionRequestPayload, PredictionResponse } from '../../types/api'
 import {
@@ -29,34 +30,105 @@ export interface DelayPredictionSummaryProps {
   onRetry: () => void
 }
 
-export function DelayPredictionSummary({
+function RingGauge({
+  label,
+  percent,
+  ringColor,
+  labelColor,
+}: {
+  label: string
+  percent: number
+  ringColor: string
+  labelColor: string
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)))
+  const radius = 34
+  const circumference = 2 * Math.PI * radius
+  const strokeDashoffset = circumference - (clamped / 100) * circumference
+
+  return (
+    <div className="flex flex-col items-center gap-2">
+      <div className="relative flex h-[86px] w-[86px] items-center justify-center">
+        <svg className="h-full w-full -rotate-90" viewBox="0 0 84 84" aria-hidden="true">
+          <circle
+            cx="42"
+            cy="42"
+            r={radius}
+            fill="none"
+            stroke="var(--bx-light-silver)"
+            strokeWidth="6"
+          />
+          <circle
+            cx="42"
+            cy="42"
+            r={radius}
+            fill="none"
+            stroke={ringColor}
+            strokeWidth="6"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+          />
+        </svg>
+        <span className="absolute text-base font-light text-[var(--bx-black)] bx-tabular">
+          {clamped}%
+        </span>
+      </div>
+      <span
+        className="text-[11px] font-bold uppercase tracking-wider"
+        style={{ color: labelColor }}
+      >
+        {label}
+      </span>
+    </div>
+  )
+}
+
+export const DelayPredictionSummary = memo(function DelayPredictionSummary({
   status,
   errorMessage,
   items,
   onRetry,
 }: DelayPredictionSummaryProps) {
+  const gaugeStats = useMemo(() => {
+    if (items.length === 0) return { overrunPct: 0, onTrackPct: 0 }
+    const overrunCount = items.filter(
+      (entry) => entry.result.predicted_value > entry.input.planned_duration,
+    ).length
+    const overrunPct = Math.round((overrunCount / items.length) * 100)
+    const onTrackPct = 100 - overrunPct
+    return { overrunPct, onTrackPct }
+  }, [items])
+
   return (
-    <Card className="flex flex-col">
-      <CardHeader>
+    <Card padding="none" className="flex h-full flex-col overflow-hidden">
+      <CardHeader className="px-[24px] py-4">
         <div>
-          <CardTitle>ML Delay Prediction Overview</CardTitle>
+          <CardTitle>ML Schedule Health</CardTitle>
           <CardDescription>
-            Live XGBoost regression estimates (<code>POST /predict</code>) for benchmark tasks.
+            Live XGBoost task duration estimates vs. planned baselines.
           </CardDescription>
         </div>
-        <Badge variant={status === 'ready' ? 'info' : 'neutral'} showDot>
-          {status === 'ready' ? 'LIVE ML API' : 'ML Status'}
+        <Badge
+          variant={status === 'ready' ? 'info' : status === 'error' ? 'critical' : 'neutral'}
+          showDot
+        >
+          {status === 'ready'
+            ? 'LIVE API DATA'
+            : status === 'error'
+              ? 'SERVICE UNAVAILABLE'
+              : 'ML API'}
         </Badge>
       </CardHeader>
 
-      <CardContent className="flex-1 space-y-4">
+      <CardContent className="flex-1 space-y-5 p-[24px]">
         {status === 'loading' && <LoadingIndicator label="Running live XGBoost predictions..." />}
 
         {status === 'error' && (
           <ErrorState
             compact
             title="ML prediction service unavailable"
-            message={errorMessage ?? 'Unable to query POST /predict on the FastAPI backend.'}
+            message={errorMessage ?? 'Prediction service is temporarily unavailable. Please retry.'}
             action={
               <Button
                 size="sm"
@@ -78,78 +150,74 @@ export function DelayPredictionSummary({
         )}
 
         {status === 'ready' && items.length > 0 && (
-          <div className="space-y-3">
-            {items.map((entry) => {
-              const planned = entry.input.planned_duration
-              const predicted = entry.result.predicted_value
-              const diffDays = Number((predicted - planned).toFixed(1))
+          <>
+            {/* Two Centered Admindek Ring Gauges */}
+            <div className="flex items-center justify-around py-2">
+              <RingGauge
+                label="OVERRUN RISK"
+                percent={gaugeStats.overrunPct}
+                ringColor="#f44336"
+                labelColor="#f59300"
+              />
+              <RingGauge
+                label="ON SCHEDULE"
+                percent={gaugeStats.onTrackPct}
+                ringColor="#1de9b6"
+                labelColor="#00bcd4"
+              />
+            </div>
 
-              return (
-                <div
-                  key={entry.projectId}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-border-neutral bg-ivory/60 px-3.5 py-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-editorial-blue">
-                      {entry.projectName}
-                    </p>
-                    <p className="text-xs text-charcoal/80">
-                      {entry.input.task_type} · {entry.input.contractor} · Planned{' '}
-                      <span className="font-mono">{planned}d</span>
-                    </p>
-                  </div>
+            <div className="space-y-2.5 border-t border-[var(--bx-glass-divider)] pt-4">
+              {items.slice(0, 3).map((entry) => {
+                const planned = entry.input.planned_duration
+                const predicted = entry.result.predicted_value
+                const diffDays = Number((predicted - planned).toFixed(1))
 
-                  <div className="flex items-center gap-2.5 bx-tabular">
-                    <div className="text-right">
-                      <p className="text-sm font-semibold text-editorial-blue">
-                        {predicted.toFixed(1)} {entry.result.units}
+                return (
+                  <div
+                    key={entry.projectId}
+                    className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] px-3 py-2 text-xs backdrop-blur-sm"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-[var(--bx-black)]">
+                        {entry.projectName}
                       </p>
-                      <p className="text-[11px] text-charcoal/75">Predicted actual_duration</p>
+                      <p className="truncate text-[11px] text-[var(--bx-muted)]">
+                        {entry.input.task_type} · Plan {planned}d
+                      </p>
                     </div>
-                    <Badge variant={diffDays > 0 ? 'warning' : 'success'}>
-                      {diffDays > 0 ? `+${diffDays}d variance` : `${diffDays}d variance`}
-                    </Badge>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
 
-        {/* Explicit Model Scope & Unavailable Metrics Notice */}
-        <div className="space-y-2 rounded-sm border border-border-neutral bg-sand/55 p-3.5 text-xs text-charcoal">
-          <div className="flex items-start gap-2">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
-            <p>
-              <strong className="text-editorial-blue">Predicted Duration vs. Project Delay:</strong>{' '}
-              The saved XGBoost model (<code>models/delay_predictor.pkl</code>) predicts total{' '}
-              <code>actual_duration</code> in days from 7 task features—not a project-level delay
-              probability. Delay variance shown above compares predicted days against the task&apos;s
-              planned duration.
-            </p>
-          </div>
-          <div className="flex items-start gap-2 border-t border-border-neutral pt-2">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-coral" aria-hidden="true" />
-            <p>
-              <strong className="text-editorial-blue">Unavailable Metrics:</strong> Delay
-              Probability (%) and Live Portfolio Historical Accuracy are unavailable because the
-              trained model is a task-level regressor and DB persistence is not yet connected.
-            </p>
-          </div>
-        </div>
+                    <div className="shrink-0 text-right bx-tabular">
+                      <p className="font-semibold text-[var(--bx-black)]">
+                        {predicted.toFixed(1)}d
+                      </p>
+                      <span
+                        className={
+                          diffDays > 0 ? 'text-[11px] font-medium text-[#f44336]' : 'text-[11px] font-medium text-[#4caf50]'
+                        }
+                      >
+                        {diffDays > 0 ? `+${diffDays}d` : `${diffDays}d`}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </>
+        )}
       </CardContent>
 
-      <CardFooter className="justify-between">
-        <span className="inline-flex items-center gap-1.5 text-xs text-charcoal/75">
-          <Clock className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-          Target: <code>actual_duration</code> (days)
+      <CardFooter className="justify-between border-t border-[var(--bx-light-silver)] px-[24px] py-3.5">
+        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--bx-muted)]">
+          <Clock className="h-3.5 w-3.5 text-[#4680ff]" aria-hidden="true" />
+          Target: <code>actual_duration</code>
         </span>
         <Link to="/predict">
           <Button size="sm" variant="outline">
-            Delay Predictor Module
+            Delay Predictor
           </Button>
         </Link>
       </CardFooter>
     </Card>
   )
-}
+})

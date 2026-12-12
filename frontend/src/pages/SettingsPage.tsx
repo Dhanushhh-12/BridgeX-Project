@@ -27,17 +27,20 @@ const PERMISSION_LABELS: Array<{ key: keyof NonNullable<ReturnType<typeof useAut
 export function SettingsPage() {
   const { user, expiresAt, logout } = useAuth()
   const navigate = useNavigate()
-  const [sysInfo, setSysInfo] = useState<SystemInfoResponse | null>(null)
+  const [sysState, setSysState] = useState<{
+    status: 'loading' | 'ready' | 'error'
+    data: SystemInfoResponse | null
+  }>({ status: 'loading', data: null })
   const [signingOut, setSigningOut] = useState(false)
 
   useEffect(() => {
     let cancelled = false
-    getSystemInfo()
+    getSystemInfo(true)
       .then((res) => {
-        if (!cancelled) setSysInfo(res)
+        if (!cancelled) setSysState({ status: 'ready', data: res })
       })
       .catch(() => {
-        if (!cancelled) setSysInfo(null)
+        if (!cancelled) setSysState({ status: 'error', data: null })
       })
     return () => {
       cancelled = true
@@ -59,7 +62,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="Governance & Account"
         title="Profile & Security Settings"
-        description="Inspect your authenticated identity, active JWT session expiry, backend role permissions, and FastAPI status."
+        description="Inspect your signed-in account details, session status, role permissions, and connected platform services."
         breadcrumbs={[{ label: 'Settings' }]}
         actions={
           <Button
@@ -161,16 +164,56 @@ export function SettingsPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Server className="h-4 w-4 text-editorial-blue" aria-hidden="true" />
-            <CardTitle>Backend Security Runtime</CardTitle>
+            <CardTitle>Backend Security &amp; Live Services Runtime</CardTitle>
           </div>
-          <Badge variant={sysInfo ? 'success' : 'warning'} showDot>
-            {sysInfo ? sysInfo.backend_status : 'Offline'}
-          </Badge>
+          {sysState.status === 'ready' && sysState.data ? (
+            <Badge variant="success" showDot>
+              {sysState.data.backend_status} · LIVE API DATA
+            </Badge>
+          ) : sysState.status === 'loading' ? (
+            <Badge variant="neutral">Checking Services...</Badge>
+          ) : (
+            <Badge variant="critical" showDot>
+              SERVICE UNAVAILABLE
+            </Badge>
+          )}
         </CardHeader>
-        <CardContent className="pt-0 text-xs text-charcoal/85">
-          {sysInfo
-            ? `${sysInfo.application_name} v${sysInfo.version} — JWT Bearer authentication (PyJWT HS256), Argon2id password hashing, and SQLite revocation active.`
-            : 'Start FastAPI backend to verify live server info.'}
+        <CardContent className="space-y-3 pt-0 text-xs text-charcoal/85">
+          <p>
+            {sysState.status === 'loading'
+              ? 'Checking platform health, database, XGBoost ML, Weather, and AI Assistant...'
+              : sysState.status === 'ready' && sysState.data
+                ? `${sysState.data.application_name} v${sysState.data.version} — Authenticated session security and service monitoring active.${sysState.data.checked_at ? ` Checked ${new Date(sysState.data.checked_at).toLocaleString()}.` : ''}`
+                : 'Live service health checks are temporarily unavailable. Please retry in a moment.'}
+          </p>
+          {sysState.status === 'ready' && sysState.data?.services && (
+            <div className="flex flex-wrap gap-2">
+              <Badge variant={sysState.data.services.database.connected ? 'info' : 'critical'} showDot>
+                Database: {sysState.data.services.database.connected ? 'DATABASE DATA' : 'SERVICE UNAVAILABLE'}
+              </Badge>
+              <Badge variant={sysState.data.services.ml_model.loaded ? 'info' : 'critical'} showDot>
+                XGBoost ML: {sysState.data.services.ml_model.loaded ? 'LIVE API DATA' : 'SERVICE UNAVAILABLE'}
+              </Badge>
+              <Badge
+                variant={sysState.data.services.weather.status === 'healthy' ? 'info' : 'critical'}
+                showDot
+              >
+                Open-Meteo:{' '}
+                {sysState.data.services.weather.status === 'healthy'
+                  ? 'LIVE API DATA'
+                  : 'SERVICE UNAVAILABLE'}
+              </Badge>
+              <Badge
+                variant={sysState.data.services.ollama.status === 'healthy' ? 'info' : 'critical'}
+                showDot
+              >
+                Ollama ({sysState.data.services.ollama.model}):{' '}
+                {sysState.data.services.ollama.status === 'healthy'
+                  ? 'LIVE API DATA'
+                  : 'SERVICE UNAVAILABLE'}
+              </Badge>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

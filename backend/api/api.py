@@ -35,7 +35,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from config import CONTRACTORS, DATA_DIR, TARGET, TASK_TYPES
 from predict import load_trained_model, predict_duration
 from weather import count_rainy_days, get_rainfall_forecast
-from backend.db.database import check_database_health, ensure_database_initialized
+from backend.db.database import check_database_health, ensure_database_initialized, utc_now_iso
 from backend.services.assistant_service import ask_assistant
 from backend.services.auth_service import ensure_env_admin_if_configured
 from backend.services.platform_db_service import (
@@ -55,6 +55,7 @@ from backend.services.llm_service import (
     LocalLLMTimeoutError,
     LocalLLMUnavailableError,
     MAX_CHAT_MESSAGE_LENGTH,
+    check_ollama_status,
 )
 
 # Configure server-side logger (records debug details/tracebacks privately on server)
@@ -88,6 +89,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
+    expose_headers=["Content-Disposition"],
 )
 
 
@@ -299,24 +301,78 @@ def read_root():
 # 7. Health check endpoint: GET /health
 @app.get("/health")
 def health_check():
-    """Return the health status, application name, API version, and safe DB status."""
+    """Return tested health status for FastAPI, SQLite DB, and loaded ML model."""
     db_ok = check_database_health()
+    ml_ok = ml_model is not None
     return {
-        "status": "healthy" if db_ok else "degraded",
+        "status": "healthy" if (db_ok and ml_ok) else "degraded",
         "application": app.title,
         "version": app.version,
         "database": "connected" if db_ok else "unavailable",
+        "ml_model": "loaded" if ml_ok else "unavailable",
+        "checked_at": utc_now_iso(),
     }
 
 
 # 8. System information endpoint: GET /system-info
 @app.get("/system-info")
-def system_info():
-    """Return basic, non-sensitive application and backend status details."""
+def system_info(
+    probe_weather: bool = Query(
+        default=False,
+        description="Set true to test live Open-Meteo upstream connectivity.",
+    ),
+):
+    """Return runtime application info plus genuine per-service availability checks."""
+    checked_at = utc_now_iso()
+    db_ok = check_database_health()
+    ml_ok = ml_model is not None
+    ollama_status = check_ollama_status()
+
+    if probe_weather:
+        try:
+            get_rainfall_forecast(latitude=17.385, longitude=78.4867, days=1)
+            weather_status = {
+                "status": "healthy",
+                "available": True,
+                "provider": "Open-Meteo",
+                "detail": "Open-Meteo forecast upstream responded.",
+                "checked_at": utc_now_iso(),
+            }
+        except Exception:
+            weather_status = {
+                "status": "unavailable",
+                "available": False,
+                "provider": "Open-Meteo",
+                "detail": "Open-Meteo forecast upstream unreachable or returned an error.",
+                "checked_at": utc_now_iso(),
+            }
+    else:
+        weather_status = {
+            "status": "untested",
+            "available": None,
+            "provider": "Open-Meteo",
+            "detail": "Pass ?probe_weather=true or call GET /weather to test live connectivity.",
+            "checked_at": None,
+        }
+
     return {
         "application_name": app.title,
         "version": app.version,
         "backend_status": "running",
+        "checked_at": checked_at,
+        "services": {
+            "database": {
+                "status": "healthy" if db_ok else "unavailable",
+                "connected": db_ok,
+            },
+            "ml_model": {
+                "status": "healthy" if ml_ok else "unavailable",
+                "loaded": ml_ok,
+                "target": TARGET,
+            },
+            "ollama": ollama_status,
+            "weather": weather_status,
+        },
     }
 
 
@@ -426,6 +482,7 @@ def get_weather(
         ) from exc
 
     total_rain = round(sum(rainfall_amounts), 2)
+    fetched_at = utc_now_iso()
     record_weather_observation(
         latitude=latitude,
         longitude=longitude,
@@ -439,6 +496,7 @@ def get_weather(
         "status": "success",
         "source": "Open-Meteo",
         "record_kind": "forecast",
+        "fetched_at": fetched_at,
         "latitude": latitude,
         "longitude": longitude,
         "forecast_days": len(dates),

@@ -21,8 +21,9 @@ import {
   Table,
   type TableColumn,
 } from '../components/ui'
-import { DEMO_PROJECTS, type DemoProjectRecord } from '../data/demoOverviewData'
-import { getBackendProjects, getHealth } from '../services/apiClient'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import type { DemoProjectRecord } from '../data/demoOverviewData'
+import { getBackendProjects, getHealth, invalidateApiCache, toUserErrorMessage } from '../services/apiClient'
 import type { HealthResponse, ManagedProjectRecord } from '../types/api'
 import { partitionProjectsByCoordinates } from '../utils/geoValidation'
 
@@ -33,16 +34,8 @@ const STATUS_OPTIONS = [
   { value: 'Completed', label: 'Completed' },
 ]
 
-const SOURCE_OPTIONS = [
-  { value: 'backend', label: 'Live SQLite Database (GET /api/v1/projects)' },
-  { value: 'demo', label: 'Static Portfolio Demo Fallback' },
-]
-
 function mapBackendProjectToMapRecord(proj: ManagedProjectRecord): DemoProjectRecord | null {
   if (proj.latitude === null || proj.longitude === null) return null
-  const matchingFallback = DEMO_PROJECTS.find(
-    (d) => d.projectCode.toUpperCase() === proj.project_code.toUpperCase(),
-  )
   return {
     id: proj.project_code,
     projectCode: proj.project_code,
@@ -54,31 +47,23 @@ function mapBackendProjectToMapRecord(proj: ManagedProjectRecord): DemoProjectRe
     manager: null,
     startDate: proj.start_date || '2026-01-01',
     expectedCompletion: proj.expected_completion || '2026-12-31',
-    description: proj.description || proj.notes || 'Persisted SQLite infrastructure record.',
+    description: proj.description || proj.notes || 'Saved workspace infrastructure record.',
     status: proj.status,
     reportingPeriod: '7d',
     plannedProgressPct: proj.planned_progress_pct,
     actualProgressPct: proj.actual_progress_pct,
     latitude: proj.latitude,
     longitude: proj.longitude,
-    benchmarkTask: matchingFallback?.benchmarkTask ?? {
-      task_type: 'Excavation',
-      contractor: 'Apex Builders',
-      planned_duration: 10,
-      crew_size: 14,
-      material_cost: 60000,
-      weather_risk: 2,
-      complexity_level: 5,
-    },
+    benchmarkTask: null,
   }
 }
 
 export function ProjectMapsPage() {
   const navigate = useNavigate()
-  const [dataSource, setDataSource] = useState<'backend' | 'demo'>('backend')
   const [backendProjects, setBackendProjects] = useState<ManagedProjectRecord[]>([])
   const [backendLoadError, setBackendLoadError] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 180)
   const [statusFilter, setStatusFilter] = useState('all')
   const [locationFilter, setLocationFilter] = useState('all')
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
@@ -91,39 +76,42 @@ export function ProjectMapsPage() {
   }>({ status: 'loading', data: null })
 
   useEffect(() => {
-    let cancelled = false
-    getHealth()
+    const controller = new AbortController()
+    const forceRefresh = healthNonce > 0
+
+    getHealth({ signal: controller.signal, forceRefresh })
       .then((data) => {
-        if (!cancelled) setApiHealth({ status: 'ready', data })
+        if (!controller.signal.aborted) setApiHealth({ status: 'ready', data })
       })
       .catch(() => {
-        if (!cancelled) setApiHealth({ status: 'error', data: null })
+        if (!controller.signal.aborted) setApiHealth({ status: 'error', data: null })
       })
 
-    getBackendProjects()
+    getBackendProjects({ signal: controller.signal, forceRefresh })
       .then((res) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setBackendProjects(res.projects)
           setBackendLoadError(null)
         }
       })
       .catch((err) => {
-        if (!cancelled) {
-          setBackendLoadError(err instanceof Error ? err.message : 'Unable to fetch /api/v1/projects.')
+        if (!controller.signal.aborted) {
+          setBackendLoadError(
+            toUserErrorMessage(err, 'Unable to load mapped project records right now.'),
+          )
         }
       })
 
     return () => {
-      cancelled = true
+      controller.abort()
     }
   }, [healthNonce])
 
   const rawSourceProjects = useMemo(() => {
-    if (dataSource === 'demo') return DEMO_PROJECTS
     return backendProjects
       .map(mapBackendProjectToMapRecord)
       .filter((p): p is DemoProjectRecord => p !== null)
-  }, [backendProjects, dataSource])
+  }, [backendProjects])
 
   const locationOptions = useMemo(() => {
     const unique = Array.from(new Set(rawSourceProjects.map((p) => p.location))).sort()
@@ -134,7 +122,7 @@ export function ProjectMapsPage() {
   }, [rawSourceProjects])
 
   const filteredRaw = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
+    const q = debouncedSearchQuery.trim().toLowerCase()
     return rawSourceProjects.filter((proj) => {
       const matchSearch =
         !q ||
@@ -145,7 +133,7 @@ export function ProjectMapsPage() {
       const matchLocation = locationFilter === 'all' || proj.location === locationFilter
       return matchSearch && matchStatus && matchLocation
     })
-  }, [locationFilter, rawSourceProjects, searchQuery, statusFilter])
+  }, [debouncedSearchQuery, locationFilter, rawSourceProjects, statusFilter])
 
   const { valid: validProjects, invalidOrMissing } = useMemo(
     () => partitionProjectsByCoordinates(filteredRaw),
@@ -173,63 +161,66 @@ export function ProjectMapsPage() {
   const hasFilters =
     Boolean(searchQuery) || statusFilter !== 'all' || locationFilter !== 'all'
 
-  const directoryColumns: TableColumn<ValidMapProject>[] = [
-    {
-      key: 'projectCode',
-      header: 'Project ID',
-      render: (row) => (
-        <span className="font-mono text-xs font-semibold text-editorial-blue">
-          {row.projectCode}
-        </span>
-      ),
-    },
-    {
-      key: 'name',
-      header: 'Project Name',
-      render: (row) => <span className="font-semibold text-editorial-blue">{row.name}</span>,
-    },
-    {
-      key: 'location',
-      header: 'Location & Coordinates',
-      render: (row) => (
-        <span className="text-xs text-charcoal">
-          {row.location} ({row.latitude.toFixed(3)}, {row.longitude.toFixed(3)})
-        </span>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      render: (row) => (
-        <Badge
-          variant={
-            row.status === 'At Risk'
-              ? 'critical'
-              : row.status === 'Completed'
-                ? 'success'
-                : 'info'
-          }
-          showDot
-        >
-          {row.status === 'At Risk' ? 'Attention Required' : row.status}
-        </Badge>
-      ),
-    },
-    {
-      key: 'action',
-      header: 'Map Action',
-      align: 'right',
-      render: (row) => (
-        <Button
-          size="sm"
-          variant={row.id === selectedProjectId ? 'primary' : 'outline'}
-          onClick={() => setSelectedProjectId(row.id)}
-        >
-          {row.id === selectedProjectId ? 'Selected on Map' : 'Focus Marker'}
-        </Button>
-      ),
-    },
-  ]
+  const directoryColumns: TableColumn<ValidMapProject>[] = useMemo(
+    () => [
+      {
+        key: 'projectCode',
+        header: 'Project ID',
+        render: (row) => (
+          <span className="font-mono text-xs font-semibold text-editorial-blue">
+            {row.projectCode}
+          </span>
+        ),
+      },
+      {
+        key: 'name',
+        header: 'Project Name',
+        render: (row) => <span className="font-semibold text-editorial-blue">{row.name}</span>,
+      },
+      {
+        key: 'location',
+        header: 'Location & Coordinates',
+        render: (row) => (
+          <span className="text-xs text-charcoal">
+            {row.location} ({row.latitude.toFixed(3)}, {row.longitude.toFixed(3)})
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        render: (row) => (
+          <Badge
+            variant={
+              row.status === 'At Risk'
+                ? 'critical'
+                : row.status === 'Completed'
+                  ? 'success'
+                  : 'info'
+            }
+            showDot
+          >
+            {row.status === 'At Risk' ? 'Attention Required' : row.status}
+          </Badge>
+        ),
+      },
+      {
+        key: 'action',
+        header: 'Map Action',
+        align: 'right',
+        render: (row) => (
+          <Button
+            size="sm"
+            variant={row.id === selectedProjectId ? 'primary' : 'outline'}
+            onClick={() => setSelectedProjectId(row.id)}
+          >
+            {row.id === selectedProjectId ? 'Selected on Map' : 'Focus Marker'}
+          </Button>
+        ),
+      },
+    ],
+    [selectedProjectId],
+  )
 
   return (
     <div className="space-y-6">
@@ -244,9 +235,11 @@ export function ProjectMapsPage() {
               <Badge variant="success" showDot>
                 API {apiHealth.data.version}: {apiHealth.data.status}
               </Badge>
+            ) : apiHealth.status === 'loading' ? (
+              <Badge variant="neutral">Checking API...</Badge>
             ) : (
               <Badge variant="critical" showDot>
-                Backend Offline
+                SERVICE UNAVAILABLE
               </Badge>
             )}
             <Button
@@ -254,7 +247,10 @@ export function ProjectMapsPage() {
               variant="outline"
               isLoading={apiHealth.status === 'loading'}
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => setHealthNonce((n) => n + 1)}
+              onClick={() => {
+                invalidateApiCache()
+                setHealthNonce((n) => n + 1)
+              }}
             >
               Check Backend
             </Button>
@@ -285,36 +281,20 @@ export function ProjectMapsPage() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
             <p className="leading-relaxed">
               <strong className="text-editorial-blue">Location Data Provenance:</strong>{' '}
-              <code>Live SQLite Database</code> loads persisted records from{' '}
-              <code>GET /api/v1/projects</code> (scoped by your RBAC role; rows marked{' '}
-              <code>DEMO</code> remain sample coordinates). Selecting any marker queries live{' '}
-              <code>GET /weather</code> and <code>POST /predict</code>.
+              <code>Live Workspace Projects</code> loads only saved records from SQLite project storage
+              within your access scope. Selecting any marker retrieves live site weather and, when
+              linked tasks exist, benchmark duration forecasts.
             </p>
           </div>
-          <Badge variant={dataSource === 'backend' ? 'info' : 'warning'}>
-            {dataSource === 'backend'
-              ? `Live SQLite: ${rawSourceProjects.length} Mapped`
-              : 'Static Demo Fallback'}
+          <Badge variant="info">
+            {`Live Database: ${rawSourceProjects.length} Mapped`}
           </Badge>
         </div>
       </Card>
 
       {/* Filters & Data Source Toolbar */}
       <Card padding="sm">
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-6 lg:items-end">
-          <div className="lg:col-span-2">
-            <Select
-              label="Coordinate Data Source"
-              options={SOURCE_OPTIONS}
-              value={dataSource}
-              onChange={(e) => {
-                const next = e.target.value === 'backend' ? 'backend' : 'demo'
-                setDataSource(next)
-                setSelectedProjectId(null)
-              }}
-            />
-          </div>
-
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5 lg:items-end">
           <SearchField
             label="Search Site"
             value={searchQuery}
@@ -358,31 +338,29 @@ export function ProjectMapsPage() {
         </div>
       </Card>
 
-      {dataSource === 'backend' && backendLoadError ? (
+      {backendLoadError ? (
         <Card>
           <CardContent className="pt-0">
             <EmptyState
-              title="Unable to Load Live SQLite Project Coordinates"
+              title="Unable to Load Live Project Coordinates"
               description={backendLoadError}
               action={
-                <Button variant="primary" onClick={() => setDataSource('demo')}>
-                  Load Static Demo Markers
+                <Button
+                  variant="primary"
+                  onClick={() => setHealthNonce((n) => n + 1)}
+                >
+                  Retry
                 </Button>
               }
             />
           </CardContent>
         </Card>
-      ) : dataSource === 'backend' && rawSourceProjects.length === 0 ? (
+      ) : rawSourceProjects.length === 0 ? (
         <Card>
           <CardContent className="pt-0">
             <EmptyState
               title="No Assigned Mapped Projects Found"
-              description="No persisted SQLite projects with valid latitude/longitude coordinates matched your current role scope."
-              action={
-                <Button variant="primary" onClick={() => setDataSource('demo')}>
-                  Preview Static Demo Markers
-                </Button>
-              }
+              description="No saved workspace projects with valid latitude/longitude coordinates matched your current access scope."
             />
           </CardContent>
         </Card>
@@ -406,15 +384,15 @@ export function ProjectMapsPage() {
                 {/* Map Legend */}
                 <div className="flex flex-wrap items-center gap-3 text-xs text-charcoal">
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded-full bg-editorial-blue border border-surface" aria-hidden="true" />
+                    <span className="h-3 w-3 rounded-full bg-[#242424] border border-[#FFFFFF]" aria-hidden="true" />
                     Active
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded-full bg-coral border border-surface" aria-hidden="true" />
+                    <span className="h-3 w-3 rounded-full bg-[#B84A39] border border-[#FFFFFF]" aria-hidden="true" />
                     Attention Required
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded-full bg-sage border border-surface" aria-hidden="true" />
+                    <span className="h-3 w-3 rounded-full bg-[#4A7C59] border border-[#FFFFFF]" aria-hidden="true" />
                     Completed
                   </span>
                 </div>
@@ -455,7 +433,7 @@ export function ProjectMapsPage() {
                   Keyboard-accessible list synchronized with map filters and marker focus.
                 </CardDescription>
               </div>
-              <Badge variant="warning">DEMO DATA</Badge>
+              <Badge variant="info">DATABASE DATA</Badge>
             </CardHeader>
             <CardContent>
               <Table

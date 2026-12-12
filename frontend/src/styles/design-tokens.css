@@ -1,111 +1,230 @@
 /*
- * AI Bridge X – Step 14.3 Editorial Design System Tokens
- * Exact Color Ratio Target: 65% Warm Ivory, 25% Deep Editorial Blue, 10% Coral Orange
+ * AI Bridge X – Admindek Visual Design System Tokens
+ * Exact Palette:
+ * Page bg #f4f7fa, Card bg #ffffff, Divider #e9edf2
+ * Text #1f2d41, Muted #7c8798, Sidebar navy #263548
+ * Blue #4680ff, Cyan #00bcd4, Green #4caf50, Sky #04a9f5,
+ * Teal #1de9b6, Purple #a389d4, Orange #f59300, Red #f44336, Yellow #f5b700
  */
 
-:root {
-  /* --------------------------------------------------------------------------
-   * 1. EXACT COLOR PALETTE
-   * -------------------------------------------------------------------------- */
-  --bx-ivory: #F5F0E6;      /* Primary background canvas (65%) */
-  --bx-blue: #183153;       /* Navigation, headings, primary headers (25%) */
-  --bx-coral: #F0785F;      /* Primary action buttons & critical focus (10%) */
-  --bx-coral-hover: #E5664C;/* Subtle hover state strictly within coral hue */
-  --bx-blue-hover: #122642; /* Subtle hover state for Deep Blue surfaces */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
 
-  --bx-sand: #E8DFD0;       /* Secondary surfaces, table headers, subtle bands */
-  --bx-charcoal: #292D32;   /* Primary body typography & high-contrast ink */
-  --bx-sage: #8B9B91;       /* Secondary indicators, muted axis strokes, tracks */
-  --bx-white: #FFFFFF;      /* Primary elevated content surfaces */
-  --bx-border: #DED7CB;     /* Crisp hairline structural borders */
+  /* Core Admindek Palette */
+  --adm-blue: #4680ff;
+  --adm-blue-hover: #346ce6;
+  --adm-cyan: #00bcd4;
+  --adm-green: #4caf50;
+  --adm-sky: #04a9f5;
+  --adm-teal: #1de9b6;
+  --adm-purple: #a389d4;
+  --adm-navy: #263548;
+  --adm-navy-hover: #1f2c3d;
+  --adm-orange: #f59300;
+  --adm-red: #f44336;
+  --adm-yellow: #f5b700;
 
-  /* Accessible semantic mappings grounded in the exact palette */
-  --bx-status-success-bg: #E8DFD0;
-  --bx-status-success-text: #183153;
-  --bx-status-success-dot: #8B9B91;
-  --bx-status-alert-bg: #F5F0E6;
-  --bx-status-alert-border: #F0785F;
-  --bx-status-alert-text: #183153;
+  /* Core Surfaces & Text */
+  --bx-white-pure: #ffffff;
+  --bx-bg: #f4f7fa;
+  --bx-black: #1f2d41;
+  --bx-charcoal: #1f2d41;
+  --bx-silver: #e9edf2;
+  --bx-light-silver: #e9edf2;
+  --bx-muted: #55657a;
+  --bx-sidebar-bg: #263548;
+  --bx-sidebar-text: #c5cedb;
+  --bx-sidebar-heading: #ffffff;
 
-  /* --------------------------------------------------------------------------
-   * 2. TYPOGRAPHY SCALE (Free local system font stack for instant rendering)
-   * -------------------------------------------------------------------------- */
-  --bx-font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  /* Glassmorphism Surface Tokens (Balanced Transparency & Contrast) */
+  --bx-glass-nav: rgba(255, 255, 255, 0.78);
+  --bx-glass-sidebar: rgba(24, 38, 58, 0.82);
+  --bx-glass-card: rgba(255, 255, 255, 0.74);
+  --bx-glass-card-subtle: rgba(248, 251, 255, 0.58);
+  --bx-glass-input: rgba(255, 255, 255, 0.68);
+  --bx-glass-modal: rgba(255, 255, 255, 0.88);
+  --bx-glass-hover: rgba(255, 255, 255, 0.86);
+  --bx-glass-table-head: rgba(241, 246, 253, 0.68);
+  --bx-glass-border: rgba(255, 255, 255, 0.64);
+  --bx-glass-border-strong: rgba(255, 255, 255, 0.8);
+  --bx-glass-divider: rgba(31, 45, 65, 0.08);
+  --bx-glass-highlight: rgba(255, 255, 255, 0.65);
+  --bx-shadow-glass: 0 8px 28px rgba(15, 35, 66, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --bx-shadow-glass-hover: 0 12px 34px rgba(15, 35, 66, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --bx-shadow-glass-lg: 0 22px 54px rgba(12, 24, 44, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+
+  /* Semantic Status Colors */
+  --bx-status-success: #4caf50;
+  --bx-status-success-bg: #eaf6ec;
+  --bx-status-warning: #f59300;
+  --bx-status-warning-bg: #fff4e5;
+  --bx-status-danger: #f44336;
+  --bx-status-danger-bg: #fdecea;
+
+  /* Centralized Semantic Aliases */
+  --bx-panel: var(--bx-white-pure);
+  --bx-raised: #f8fafc;
+  --bx-secondary: var(--adm-navy);
+  --bx-secondary-hover: var(--adm-navy-hover);
+  --bx-accent: var(--adm-blue);
+  --bx-accent-hover: var(--adm-blue-hover);
+  --bx-accent-ink: #ffffff;
+  --bx-heading: var(--bx-black);
+  --bx-body: var(--bx-black);
+  --bx-border: #e9edf2;
+
+  /* Backward-compatible Aliases Mapped to Admindek Palette */
+  --bx-orange: var(--adm-blue);
+  --bx-deep-orange: var(--adm-blue-hover);
+  --bx-ivory: var(--bx-bg);
+  --bx-sand: var(--bx-light-silver);
+  --bx-blue: var(--bx-black);
+  --bx-blue-hover: #f4f7fa;
+  --bx-coral: var(--adm-blue);
+  --bx-coral-hover: var(--adm-blue-hover);
+  --bx-sage: var(--bx-muted);
+  --bx-white: var(--bx-white-pure);
+
+  --bx-status-success-text: #2e7d32;
+  --bx-status-success-dot: var(--adm-green);
+  --bx-status-alert-bg: var(--bx-status-danger-bg);
+  --bx-status-alert-border: var(--adm-red);
+  --bx-status-alert-text: #b71c1c;
+
+  /* Typography */
+  --bx-font-sans: "Open Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --bx-font-mono: ui-monospace, "Cascadia Code", Consolas, "Liberation Mono", monospace;
 
-  --bx-text-page: 1.75rem;      /* 28px */
-  --bx-lh-page: 1.2;
-  --bx-text-section: 1.25rem;   /* 20px */
-  --bx-lh-section: 1.3;
-  --bx-text-card: 1rem;         /* 16px */
-  --bx-lh-card: 1.35;
-  --bx-text-body: 0.9375rem;    /* 15px */
+  --bx-text-page: 1.1875rem;   /* 19px */
+  --bx-lh-page: 1.3;
+  --bx-text-section: 1rem;     /* 16px */
+  --bx-lh-section: 1.35;
+  --bx-text-card: 0.9375rem;   /* 15px */
+  --bx-lh-card: 1.4;
+  --bx-text-body: 0.875rem;    /* 14px */
   --bx-lh-body: 1.55;
-  --bx-text-label: 0.75rem;     /* 12px */
+  --bx-text-label: 0.75rem;    /* 12px */
   --bx-lh-label: 1.4;
 
-  /* --------------------------------------------------------------------------
-   * 3. SPACING & LAYOUT WIDTHS
-   * -------------------------------------------------------------------------- */
-  --bx-space-1: 0.25rem;  /* 4px */
-  --bx-space-2: 0.5rem;   /* 8px */
-  --bx-space-3: 0.75rem;  /* 12px */
-  --bx-space-4: 1rem;     /* 16px */
-  --bx-space-6: 1.5rem;   /* 24px */
-  --bx-space-8: 2rem;     /* 32px */
-  --bx-space-12: 3rem;    /* 48px */
+  /* Spacing & Layout Widths */
+  --bx-space-1: 0.25rem;
+  --bx-space-2: 0.5rem;
+  --bx-space-3: 0.75rem;
+  --bx-space-4: 1rem;
+  --bx-space-6: 1.5rem;
+  --bx-space-8: 2rem;
+  --bx-space-12: 3rem;
 
-  --bx-sidebar-width: 16rem;           /* 256px expanded */
-  --bx-sidebar-collapsed: 4.5rem;      /* 72px collapsed */
-  --bx-topbar-height: 4rem;            /* 64px */
-  --bx-container-max: 82.5rem;         /* 1320px */
+  --bx-sidebar-width: 16.5rem; /* 264px */
+  --bx-sidebar-collapsed: 4.5rem;
+  --bx-topbar-height: 4.625rem; /* 74px */
+  --bx-container-max: 86rem;
 
-  /* --------------------------------------------------------------------------
-   * 4. BORDERS, MINIMAL RADIUS & EDITORIAL SHADOWS
-   * -------------------------------------------------------------------------- */
+  /* Barely Rounded Corners & Crisp Hairline Depth */
   --bx-radius-none: 0px;
   --bx-radius-xs: 2px;
   --bx-radius-sm: 4px;
-  --bx-radius-md: 6px;
+  --bx-radius-md: 4px;
 
   --bx-border-width: 1px;
-  --bx-border-hairline: 1px solid #DED7CB;
-  --bx-focus-ring: 0 0 0 2px #F5F0E6, 0 0 0 4px #183153;
+  --bx-border-hairline: 1px solid #e9edf2;
+  --bx-focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #4680ff;
 
   --bx-shadow-none: none;
-  --bx-shadow-subtle: 0 1px 2px rgba(24, 49, 83, 0.05);
-  --bx-shadow-overlay: 0 8px 24px rgba(24, 49, 83, 0.12);
+  --bx-shadow-subtle: 0 1px 2px rgba(31, 45, 65, 0.04);
+  --bx-shadow-card: 0 1px 2px rgba(31, 45, 65, 0.04);
+  --bx-shadow-card-hover: 0 2px 6px rgba(31, 45, 65, 0.06);
+  --bx-shadow-overlay: 0 8px 24px rgba(31, 45, 65, 0.14);
 
-  /* --------------------------------------------------------------------------
-   * 5. MOTION & RESPONSIVE BREAKPOINTS (Reference Tokens)
-   * Breakpoints: sm=640px (mobile), md=768px (tablet), lg=1024px (laptop), xl=1280px (desktop)
-   * -------------------------------------------------------------------------- */
-  --bx-transition-fast: 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Motion & Breakpoints */
+  --bx-transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
   --bx-bp-sm: 640px;
   --bx-bp-md: 768px;
   --bx-bp-lg: 1024px;
   --bx-bp-xl: 1280px;
 }
 
+/* Dark Theme Support via CSS Variables */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bx-white-pure: #1f2a3a;
+  --bx-bg: #161f2c;
+  --bx-black: #e8eef6;
+  --bx-charcoal: #e8eef6;
+  --bx-silver: #2e3c51;
+  --bx-light-silver: #2a374b;
+  --bx-muted: #a6b4c8;
+  --bx-sidebar-bg: #1b2535;
+  --bx-sidebar-text: #c5cedb;
+  --bx-sidebar-heading: #ffffff;
+
+  /* Dark Mode Glassmorphism Surface Tokens */
+  --bx-glass-nav: rgba(18, 29, 46, 0.76);
+  --bx-glass-sidebar: rgba(12, 21, 35, 0.84);
+  --bx-glass-card: rgba(20, 32, 50, 0.72);
+  --bx-glass-card-subtle: rgba(28, 43, 66, 0.56);
+  --bx-glass-input: rgba(16, 26, 42, 0.72);
+  --bx-glass-modal: rgba(20, 32, 50, 0.88);
+  --bx-glass-hover: rgba(36, 54, 82, 0.78);
+  --bx-glass-table-head: rgba(16, 26, 42, 0.65);
+  --bx-glass-border: rgba(148, 197, 255, 0.18);
+  --bx-glass-border-strong: rgba(148, 197, 255, 0.26);
+  --bx-glass-divider: rgba(148, 197, 255, 0.12);
+  --bx-glass-highlight: rgba(255, 255, 255, 0.09);
+  --bx-shadow-glass: 0 10px 30px rgba(0, 6, 18, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --bx-shadow-glass-hover: 0 14px 36px rgba(0, 6, 18, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --bx-shadow-glass-lg: 0 24px 60px rgba(0, 6, 18, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  --bx-raised: #243144;
+  --bx-border: #2a374b;
+  --bx-border-hairline: 1px solid #2a374b;
+  --bx-blue-hover: #243144;
+
+  --bx-status-success-bg: rgba(76, 175, 80, 0.16);
+  --bx-status-success-text: #81c784;
+  --bx-status-warning-bg: rgba(245, 147, 0, 0.16);
+  --bx-status-danger-bg: rgba(244, 67, 54, 0.16);
+  --bx-status-alert-text: #ff8a80;
+
+  --bx-shadow-card: 0 1px 3px rgba(0, 0, 0, 0.25);
+  --bx-shadow-card-hover: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --bx-shadow-overlay: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
 @theme {
-  /* Colors mapped cleanly to Tailwind utility classes */
-  --color-ivory: #F5F0E6;
-  --color-editorial-blue: #183153;
-  --color-editorial-blue-hover: #122642;
-  --color-coral: #F0785F;
-  --color-coral-hover: #E5664C;
-  --color-sand: #E8DFD0;
-  --color-charcoal: #292D32;
-  --color-sage: #8B9B91;
-  --color-surface: #FFFFFF;
-  --color-border-neutral: #DED7CB;
+  /* Core Palette Tokens */
+  --color-ivory: var(--bx-bg);
+  --color-sand: var(--bx-light-silver);
+  --color-surface: var(--bx-white-pure);
+  --color-border-neutral: var(--bx-silver);
+
+  /* Ink & Brand Tokens */
+  --color-editorial-blue: var(--bx-black);
+  --color-editorial-blue-hover: var(--bx-blue-hover);
+  --color-charcoal: var(--bx-black);
+  --color-sage: var(--bx-muted);
+
+  /* Accent Tokens */
+  --color-coral: var(--adm-blue);
+  --color-coral-hover: var(--adm-blue-hover);
+  --color-secondary: var(--adm-navy);
+  --color-secondary-hover: var(--adm-navy-hover);
+  --color-accent: var(--adm-blue);
+  --color-accent-ink: #ffffff;
+
+  /* Semantic Status Colors */
+  --color-status-success: var(--adm-green);
+  --color-status-warning: var(--adm-orange);
+  --color-status-danger: var(--adm-red);
 
   /* Typography */
-  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Open Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", Consolas, "Liberation Mono", monospace;
 
-  /* Crisp Editorial Radii (No bloated pill cards) */
+  /* Consistent Square / Barely Rounded Radius System */
   --radius-xs: 2px;
   --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-md: 4px;
 }

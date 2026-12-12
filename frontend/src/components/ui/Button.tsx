@@ -16,17 +16,16 @@ export interface ButtonProps extends Omit<HTMLMotionProps<'button'>, 'children'>
 }
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  // Deep Editorial Blue text on Coral Orange clears WCAG AA contrast while preserving 10% accent identity
   primary:
-    'bg-coral text-editorial-blue border border-coral hover:bg-coral-hover hover:border-coral-hover font-semibold',
+    'bg-[#4680ff] text-[#ffffff] border border-[#4680ff] shadow-[0_4px_14px_rgba(70,128,255,0.28)] hover:bg-[#346ce6] hover:border-[#346ce6] active:bg-[#2c5fd0] font-semibold',
   secondary:
-    'bg-editorial-blue text-surface border border-editorial-blue hover:bg-editorial-blue-hover hover:border-editorial-blue-hover font-medium',
+    'bg-[var(--bx-glass-card)] text-[var(--bx-black)] border border-[var(--bx-glass-border)] backdrop-blur-sm hover:bg-[var(--bx-glass-hover)] hover:border-[#4680ff]/35 active:bg-[var(--bx-glass-card-subtle)] font-medium',
   outline:
-    'bg-surface text-editorial-blue border border-border-neutral hover:bg-sand/60 hover:border-editorial-blue/40 font-medium',
+    'bg-[var(--bx-glass-card-subtle)] text-[#4680ff] border border-[#4680ff]/60 backdrop-blur-sm hover:bg-[#4680ff] hover:text-[#ffffff] hover:border-[#4680ff] active:bg-[#346ce6] active:border-[#346ce6] active:text-[#ffffff] font-medium',
   ghost:
-    'bg-transparent text-editorial-blue border border-transparent hover:bg-sand/70 font-medium',
+    'bg-transparent text-[var(--bx-black)] border border-transparent hover:bg-[var(--bx-glass-card-subtle)] hover:text-[#4680ff] font-medium',
   danger:
-    'bg-surface text-editorial-blue border border-coral hover:bg-coral/15 font-semibold',
+    'bg-[var(--bx-glass-card)] text-[#f44336] border border-[#f44336]/50 backdrop-blur-sm hover:bg-[var(--bx-status-danger-bg)] hover:border-[#f44336] font-semibold',
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
@@ -57,9 +56,9 @@ export function Button({
       whileTap={isDisabled ? undefined : { scale: 0.98 }}
       transition={{ duration: 0.1 }}
       className={cn(
-        'inline-flex items-center justify-center rounded-sm transition-colors duration-150 select-none',
-        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-editorial-blue',
-        'disabled:cursor-not-allowed disabled:opacity-55',
+        'inline-flex items-center justify-center rounded-[8px] transition-colors duration-150 select-none',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4680ff]',
+        'disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         className,

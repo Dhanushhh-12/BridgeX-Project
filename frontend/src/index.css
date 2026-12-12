@@ -2,6 +2,7 @@
 @import "./styles/design-tokens.css";
 
 @layer base {
+
   html,
   body,
   #root {
@@ -11,8 +12,8 @@
 
   body {
     margin: 0;
-    background-color: var(--bx-ivory);
-    color: var(--bx-charcoal);
+    background-color: var(--bx-bg);
+    color: var(--bx-black);
     font-family: var(--bx-font-sans);
     font-size: var(--bx-text-body);
     line-height: var(--bx-lh-body);
@@ -24,31 +25,31 @@
   h2,
   h3,
   h4 {
-    color: var(--bx-blue);
-    letter-spacing: -0.02em;
+    color: var(--bx-black);
+    letter-spacing: -0.015em;
     margin: 0;
   }
 
   :focus-visible {
-    outline: 2px solid var(--bx-blue);
+    outline: 2px solid var(--adm-blue);
     outline-offset: 2px;
   }
 }
 
-/* Editorial typography classes for consistent visual hierarchy */
+/* Consistent typography classes */
 .bx-heading-page {
-  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  font-size: 19px;
   line-height: var(--bx-lh-page);
   font-weight: 600;
-  color: var(--bx-blue);
-  letter-spacing: -0.025em;
+  color: var(--bx-black);
+  letter-spacing: -0.015em;
 }
 
 .bx-heading-section {
   font-size: var(--bx-text-section);
   line-height: var(--bx-lh-section);
   font-weight: 600;
-  color: var(--bx-blue);
+  color: var(--bx-black);
   letter-spacing: -0.015em;
 }
 
@@ -56,14 +57,14 @@
   font-size: var(--bx-text-card);
   line-height: var(--bx-lh-card);
   font-weight: 600;
-  color: var(--bx-blue);
+  color: var(--bx-black);
 }
 
 .bx-body {
   font-size: var(--bx-text-body);
   line-height: var(--bx-lh-body);
   font-weight: 400;
-  color: var(--bx-charcoal);
+  color: var(--bx-black);
 }
 
 .bx-label {
@@ -72,14 +73,116 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--bx-blue);
+  color: var(--bx-muted);
 }
 
 .bx-tabular {
   font-variant-numeric: tabular-nums;
 }
 
+@keyframes bx-nav-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bx-title-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bx-search-expand {
+  0% {
+    width: 40px;
+  }
+}
+
+@keyframes bx-cursor-ripple {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.4);
+  }
+}
+
+.bx-intro-pop {
+  animation: bx-nav-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.bx-intro-title-drop {
+  animation: bx-title-drop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (min-width: 821px) {
+  .bx-intro-search-expand {
+    animation: bx-search-expand 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+.bx-cursor-ripple {
+  animation: bx-cursor-ripple 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.bx-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.bx-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-height: 820px) {
+  .bx-sidebar-capsule {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .bx-sidebar-btn {
+    width: 36px !important;
+    height: 36px !important;
+  }
+
+  .bx-sidebar-list {
+    gap: 2px;
+  }
+}
+
+@media (max-height: 700px) {
+  .bx-sidebar-capsule {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .bx-sidebar-btn {
+    width: 32px !important;
+    height: 32px !important;
+  }
+
+  .bx-sidebar-list {
+    gap: 2px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+
   *,
   *::before,
   *::after {
@@ -91,12 +194,14 @@
 }
 
 @media print {
+
   aside,
   header {
     display: none !important;
   }
 
   body {
-    background: #FFFFFF !important;
+    background: #f4f7fa !important;
+    color: #1f2d41 !important;
   }
 }

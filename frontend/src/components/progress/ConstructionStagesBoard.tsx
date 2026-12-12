@@ -1,29 +1,39 @@
 import { useEffect, useRef } from 'react'
 import gsap from 'gsap'
-import { CSV_STAGE_BENCHMARKS, type ConstructionStageName, type DemoTaskProgressRecord } from '../../data/demoProgressData'
+import { CSV_STAGE_BENCHMARKS } from '../../data/demoProgressData'
 import { useReducedMotion } from '../../hooks/useReducedMotion'
 import { cn } from '../../lib/cn'
+import type { BackendTaskRecord } from '../../types/api'
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui'
 
 export interface ConstructionStagesBoardProps {
-  tasks: DemoTaskProgressRecord[]
+  tasks: BackendTaskRecord[]
   selectedStage: string
   onSelectStage: (stage: string) => void
+  csvStages?: Array<{
+    stage: string
+    record_count: number
+    mean_planned_days: number
+    mean_actual_days: number
+  }>
 }
 
 export function ConstructionStagesBoard({
   tasks,
   selectedStage,
   onSelectStage,
+  csvStages,
 }: ConstructionStagesBoardProps) {
   const boardRef = useRef<HTMLDivElement | null>(null)
+  const animatedOnceRef = useRef(false)
   const reducedMotion = useReducedMotion()
 
   useEffect(() => {
     const el = boardRef.current
-    if (!el || reducedMotion) return
+    if (!el || reducedMotion || animatedOnceRef.current || tasks.length === 0) return
     const bars = el.querySelectorAll('.bx-stage-progress-fill')
     if (bars.length === 0) return
+    animatedOnceRef.current = true
 
     const ctx = gsap.context(() => {
       gsap.fromTo(
@@ -49,26 +59,37 @@ export function ConstructionStagesBoard({
         <div>
           <CardTitle>Construction Stages Pipeline (8 Core Stages)</CardTitle>
           <CardDescription>
-            Categories match <code>config.py</code> <code>TASK_TYPES</code>. Click any stage to
-            filter the task table; CSV baselines come from <code>construction_tasks.csv</code>.
+            Stage completion averages calculated from saved task records; duration baselines come
+            from historical project task data.
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="info">SYNTHETIC CSV BASELINES</Badge>
-          <Badge variant="warning">DEMO TASK %</Badge>
+          <Badge variant="info">DATABASE DATA</Badge>
+          <Badge variant="neutral">SYNTHETIC CSV BASELINES</Badge>
         </div>
       </CardHeader>
 
       <CardContent>
         <div ref={boardRef} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {CSV_STAGE_BENCHMARKS.map((benchmark) => {
-            const stageTasks = tasks.filter(
-              (t) => t.category === (benchmark.stage as ConstructionStageName),
+            const stageTasks = tasks.filter((t) => t.category === benchmark.stage)
+            const totalWeight = stageTasks.reduce(
+              (acc, t) => acc + Math.max(1, t.planned_duration_days),
+              0,
             )
             const avgProgress =
-              stageTasks.length > 0
-                ? stageTasks.reduce((acc, t) => acc + t.currentProgressPct, 0) / stageTasks.length
+              stageTasks.length > 0 && totalWeight > 0
+                ? stageTasks.reduce(
+                  (acc, t) =>
+                    acc + t.actual_progress_pct * Math.max(1, t.planned_duration_days),
+                  0,
+                ) / totalWeight
                 : null
+            const liveCsv = csvStages?.find((s) => s.stage === benchmark.stage)
+            const csvCount = liveCsv?.record_count ?? benchmark.csvRecordCount
+            const csvPlan = liveCsv?.mean_planned_days ?? benchmark.csvMeanPlannedDays
+            const csvAct = liveCsv?.mean_actual_days ?? benchmark.csvMeanActualDays
+
             const isSelected = selectedStage === benchmark.stage
             const hasDelayed = stageTasks.some((t) => t.status === 'Delayed')
 
@@ -79,11 +100,11 @@ export function ConstructionStagesBoard({
                 onClick={() => onSelectStage(isSelected ? 'all' : benchmark.stage)}
                 aria-pressed={isSelected}
                 className={cn(
-                  'flex flex-col justify-between rounded-sm border p-3.5 text-left transition-colors duration-150',
+                  'flex flex-col justify-between rounded-[10px] border p-3.5 text-left backdrop-blur-sm transition-colors duration-150',
                   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-editorial-blue',
                   isSelected
-                    ? 'border-editorial-blue bg-sand/75'
-                    : 'border-border-neutral bg-ivory/50 hover:bg-sand/45',
+                    ? 'border-[#4680ff] bg-[var(--bx-glass-hover)] shadow-[0_6px_18px_rgba(70,128,255,0.12)]'
+                    : 'border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] hover:bg-[var(--bx-glass-hover)]',
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -100,7 +121,7 @@ export function ConstructionStagesBoard({
 
                 <div className="mt-3 space-y-2">
                   <div className="flex items-center justify-between text-xs bx-tabular">
-                    <span className="text-charcoal/80">Demo Stage Avg:</span>
+                    <span className="text-charcoal/80">Weighted Stage Avg:</span>
                     <span className="font-semibold text-editorial-blue">
                       {avgProgress !== null ? `${avgProgress.toFixed(0)}%` : 'No matching tasks'}
                     </span>
@@ -109,14 +130,13 @@ export function ConstructionStagesBoard({
                     <div
                       className={cn(
                         'bx-stage-progress-fill h-full',
-                        hasDelayed ? 'bg-coral' : 'bg-editorial-blue',
+                        hasDelayed ? 'bg-status-danger' : 'bg-secondary',
                       )}
                       style={{ width: `${avgProgress ?? 0}%` }}
                     />
                   </div>
                   <p className="font-mono text-[10px] text-charcoal/70">
-                    CSV ({benchmark.csvRecordCount} rows): {benchmark.csvMeanPlannedDays}d plan &rarr;{' '}
-                    {benchmark.csvMeanActualDays}d actual
+                    CSV ({csvCount} rows): {csvPlan}d plan &rarr; {csvAct}d actual
                   </p>
                 </div>
               </button>

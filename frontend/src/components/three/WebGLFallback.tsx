@@ -76,17 +76,17 @@ export function WebGLFallback({
             aria-label="2D bridge elevation schematic showing 8 construction stages"
             className="h-auto w-full min-w-[540px]"
           >
-            {/* Sky & River Channel */}
-            <rect x="0" y="0" width="800" height="220" fill="#F5F0E6" rx="4" />
-            <rect x="200" y="168" width="400" height="36" fill="#AFC0C6" opacity="0.6" rx="2" />
-            <rect x="20" y="158" width="185" height="46" fill="#E8DFD0" />
-            <rect x="595" y="158" width="185" height="46" fill="#E8DFD0" />
+            {/* Light Background Canvas & Light Silver River Channel */}
+            <rect x="0" y="0" width="800" height="220" fill="#F5F5F5" rx="4" />
+            <rect x="200" y="168" width="400" height="36" fill="#E8E8E8" opacity="0.85" rx="2" />
+            <rect x="20" y="158" width="185" height="46" fill="#E8E8E8" />
+            <rect x="595" y="158" width="185" height="46" fill="#E8E8E8" />
 
             {/* Steel Arch / Superstructure */}
             <path
               d="M 210 112 Q 400 24 590 112"
               fill="none"
-              stroke={getZoneColor(zones[4]?.visualState ?? 'pending', '#183153')}
+              stroke={getZoneColor(zones[4]?.visualState ?? 'pending', '#242424')}
               strokeWidth="10"
               strokeLinecap="round"
             />
@@ -99,7 +99,7 @@ export function WebGLFallback({
                   y1={archY}
                   x2={xPos}
                   y2={112}
-                  stroke={getZoneColor(zones[4]?.visualState ?? 'pending', '#183153')}
+                  stroke={getZoneColor(zones[4]?.visualState ?? 'pending', '#242424')}
                   strokeWidth="2.5"
                 />
               )
@@ -113,14 +113,14 @@ export function WebGLFallback({
                   y={158}
                   width="24"
                   height="38"
-                  fill={getZoneColor(zones[2]?.visualState ?? 'pending', '#8B9B91')}
+                  fill={getZoneColor(zones[2]?.visualState ?? 'pending', '#6E6E6E')}
                 />
                 <rect
                   x={pierX + 3}
                   y={116}
                   width="18"
                   height="42"
-                  fill={getZoneColor(zones[3]?.visualState ?? 'pending', '#183153')}
+                  fill={getZoneColor(zones[3]?.visualState ?? 'pending', '#383838')}
                 />
               </g>
             ))}
@@ -131,7 +131,7 @@ export function WebGLFallback({
               y="108"
               width="660"
               height="12"
-              fill={getZoneColor(zones[5]?.visualState ?? 'pending', '#183153')}
+              fill={getZoneColor(zones[5]?.visualState ?? 'pending', '#242424')}
               rx="2"
             />
             <rect
@@ -139,7 +139,8 @@ export function WebGLFallback({
               y="102"
               width="660"
               height="6"
-              fill={getZoneColor(zones[6]?.visualState ?? 'pending', '#292D32')}
+              fill="#383838"
+              opacity="0.75"
               rx="1"
             />
 
@@ -149,21 +150,21 @@ export function WebGLFallback({
               y="112"
               width="45"
               height="46"
-              fill={getZoneColor(zones[0]?.visualState ?? 'pending', '#E8DFD0')}
+              fill={getZoneColor(zones[0]?.visualState ?? 'pending', '#C0C0C0')}
             />
             <rect
               x="720"
               y="112"
               width="45"
               height="46"
-              fill={getZoneColor(zones[0]?.visualState ?? 'pending', '#E8DFD0')}
+              fill={getZoneColor(zones[0]?.visualState ?? 'pending', '#C0C0C0')}
             />
 
             {/* Labels */}
-            <text x="40" y="26" fontSize="12" fontWeight="600" fill="#183153">
+            <text x="40" y="26" fontSize="12" fontWeight="600" fill="#242424">
               2D Structural Elevation (Non-WebGL Fallback)
             </text>
-            <text x="40" y="42" fontSize="10" fill="#292D32">
+            <text x="40" y="42" fontSize="10" fill="#242424">
               {project
                 ? `${project.project_code} · ${project.project_type} · ${project.actual_progress_pct}% Overall Progress`
                 : 'Select a project to inspect stage breakdown'}
@@ -181,11 +182,10 @@ export function WebGLFallback({
                 type="button"
                 onClick={() => onSelectZone(zone.id)}
                 aria-pressed={isSelected}
-                className={`flex flex-col justify-between rounded-sm border p-3 text-left transition-colors ${
-                  isSelected
-                    ? 'border-editorial-blue bg-sand/70 ring-1 ring-editorial-blue'
-                    : 'border-border-neutral bg-ivory/40 hover:bg-sand/40'
-                }`}
+                className={`flex flex-col justify-between rounded-sm border p-3 text-left transition-colors ${isSelected
+                  ? 'border-editorial-blue bg-sand/70 ring-1 ring-editorial-blue'
+                  : 'border-border-neutral bg-ivory/40 hover:bg-sand/40'
+                  }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-xs font-semibold text-editorial-blue">

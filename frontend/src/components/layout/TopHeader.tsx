@@ -1,237 +1,386 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Bell,
-  ChevronDown,
+  FolderKanban,
+  LayoutDashboard,
+  LogIn,
   LogOut,
   Menu,
   Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Settings,
   Shield,
-  UserCircle2,
   X,
 } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { findNavItemByPath, NAV_ITEMS } from '../../config/navigation'
 import { useAuth } from '../../context/useAuth'
+import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../lib/cn'
-import { BX_OVERLAY_TRANSITION } from '../../lib/motion'
-import { Badge, SearchField } from '../ui'
-import { Breadcrumbs, type BreadcrumbItem } from './Breadcrumbs'
+import { BX_EASE } from '../../lib/motion'
+import { Badge } from '../ui'
+
+export interface TopHeaderHandle {
+  focusSearch: () => void
+}
 
 export interface TopHeaderProps {
-  isSidebarCollapsed: boolean
-  onToggleSidebar: () => void
-  onOpenMobileMenu: () => void
+  onOpenMobileMenu?: () => void
+  introStage?: 'hidden' | 'revealing' | 'visible'
+  mobileMenuBtnRef?: RefObject<HTMLButtonElement | null>
+  searchPillRef?: RefObject<HTMLDivElement | null>
+  headerHandleRef?: RefObject<TopHeaderHandle | null>
+}
+
+function getUserInitials(fullName?: string, username?: string): string {
+  const source = (fullName || username || 'User').trim()
+  const parts = source.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+  }
+  return source.slice(0, 2).toUpperCase()
 }
 
 export function TopHeader({
-  isSidebarCollapsed,
-  onToggleSidebar,
   onOpenMobileMenu,
+  introStage = 'visible',
+  mobileMenuBtnRef,
+  searchPillRef,
+  headerHandleRef,
 }: TopHeaderProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const { user, logout } = useAuth()
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 120)
+  const [searchFocused, setSearchFocused] = useState(false)
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
-  const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
+  const [activePopover, setActivePopover] = useState<{
+    kind: 'notifications' | 'profile'
+    path: string
+  } | null>(null)
 
+  const headerRef = useRef<HTMLElement | null>(null)
   const searchBoxRef = useRef<HTMLDivElement | null>(null)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
   const notifBoxRef = useRef<HTMLDivElement | null>(null)
   const profileBoxRef = useRef<HTMLDivElement | null>(null)
 
-  const currentNav = findNavItemByPath(location.pathname)
-  const isDesignSystemRoute = location.pathname === '/design-system'
-  const currentTitle = currentNav?.label ?? (isDesignSystemRoute ? 'Design System' : 'Page Not Found')
+  const [formattedDate] = useState(() =>
+    new Intl.DateTimeFormat('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+    }).format(new Date()),
+  )
 
-  const breadcrumbs: BreadcrumbItem[] = useMemo(() => {
-    if (location.pathname === '/') {
-      return [{ label: 'Overview' }]
+  useImperativeHandle(
+    headerHandleRef,
+    () => ({
+      focusSearch: () => {
+        setMobileSearchOpen(true)
+        setSearchFocused(true)
+        setActivePopover(null)
+        window.requestAnimationFrame(() => {
+          searchInputRef.current?.focus()
+        })
+      },
+    }),
+    [],
+  )
+
+  const allowedNavItems = useMemo(
+    () =>
+      NAV_ITEMS.filter(
+        (item) => !item.allowedRoles || (user && item.allowedRoles.includes(user.role)),
+      ),
+    [user],
+  )
+
+  const activeRouteMeta = useMemo(() => {
+    const matched = findNavItemByPath(location.pathname)
+    if (matched) {
+      return { title: matched.label, Icon: matched.icon, group: matched.sectionGroup }
     }
-    return [{ label: currentTitle }]
-  }, [currentTitle, location.pathname])
+    if (location.pathname.startsWith('/projects/')) {
+      return { title: 'Project Details', Icon: FolderKanban, group: 'Core Workspace' }
+    }
+    if (location.pathname === '/design-system') {
+      return { title: 'Design System', Icon: Palette, group: 'Governance' }
+    }
+    return { title: 'AI Bridge X', Icon: LayoutDashboard, group: 'Infrastructure Platform' }
+  }, [location.pathname])
 
   const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
-    const allowedNav = NAV_ITEMS.filter(
-      (item) => !item.allowedRoles || (user && item.allowedRoles.includes(user.role)),
-    )
-    const baseEntries = [
-      ...allowedNav.map((item) => ({
-        id: item.id,
-        label: item.label,
-        path: item.path,
-        meta: item.sectionGroup,
-      })),
-      {
-        id: 'design-system',
-        label: 'Design System Reference',
-        path: '/design-system',
-        meta: 'Step 14.3 UI Gallery',
-      },
-    ]
-    if (!q) return baseEntries.slice(0, 6)
+    const q = debouncedSearchQuery.trim().toLowerCase()
+    const baseEntries = allowedNavItems.map((item) => ({
+      id: item.id,
+      label: item.label,
+      path: item.path,
+      meta: item.sectionGroup,
+    }))
+    if (!q) return baseEntries.slice(0, 8)
     return baseEntries.filter(
       (entry) =>
         entry.label.toLowerCase().includes(q) || entry.meta.toLowerCase().includes(q),
     )
-  }, [searchQuery, user])
+  }, [allowedNavItems, debouncedSearchQuery])
+
+  const notificationsOpen =
+    activePopover?.kind === 'notifications' && activePopover.path === location.pathname
+  const profileOpen =
+    activePopover?.kind === 'profile' && activePopover.path === location.pathname
+  const searchResultsOpen = searchFocused || searchQuery.trim().length > 0
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
       const target = event.target as Node
-      if (searchBoxRef.current && !searchBoxRef.current.contains(target)) {
-        setSearchOpen(false)
+      if (!searchBoxRef.current?.contains(target)) {
+        setSearchFocused(false)
+        setMobileSearchOpen(false)
       }
-      if (notifBoxRef.current && !notifBoxRef.current.contains(target)) {
-        setNotificationsOpen(false)
-      }
-      if (profileBoxRef.current && !profileBoxRef.current.contains(target)) {
-        setProfileOpen(false)
+      if (!notifBoxRef.current?.contains(target) && !profileBoxRef.current?.contains(target)) {
+        setActivePopover(null)
       }
     }
 
-    function handleEscape(event: KeyboardEvent) {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
-        setSearchOpen(false)
-        setNotificationsOpen(false)
-        setProfileOpen(false)
+        setActivePopover(null)
+        setSearchFocused(false)
+        setMobileSearchOpen(false)
+        searchInputRef.current?.blur()
+        return
+      }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setMobileSearchOpen(true)
+        setSearchFocused(true)
+        setActivePopover(null)
+        window.requestAnimationFrame(() => {
+          searchInputRef.current?.focus()
+        })
       }
     }
 
     document.addEventListener('mousedown', handleOutsideClick)
-    document.addEventListener('keydown', handleEscape)
+    document.addEventListener('keydown', handleGlobalKeyDown)
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick)
-      document.removeEventListener('keydown', handleEscape)
+      document.removeEventListener('keydown', handleGlobalKeyDown)
     }
   }, [])
+
+  function togglePopover(kind: 'notifications' | 'profile') {
+    setSearchFocused(false)
+    setActivePopover((prev) =>
+      prev?.kind === kind && prev.path === location.pathname
+        ? null
+        : { kind, path: location.pathname },
+    )
+  }
 
   function handleSelectRoute(path: string) {
     navigate(path)
     setSearchQuery('')
-    setSearchOpen(false)
+    setSearchFocused(false)
     setMobileSearchOpen(false)
-    setNotificationsOpen(false)
-    setProfileOpen(false)
+    setActivePopover(null)
   }
 
+  const ActiveIcon = activeRouteMeta.Icon
+  const initials = user ? getUserInitials(user.full_name, user.username) : 'BX'
+  const isRevealing = introStage === 'revealing'
+  const isHidden = introStage === 'hidden'
+  const isSettingsActive = location.pathname === '/settings'
+
+  const circleBtnClass =
+    'border border-[var(--bx-glass-border)] bg-[var(--bx-glass-input)] text-[var(--bx-black)] shadow-[0_4px_12px_rgba(31,45,65,0.05)] backdrop-blur-sm hover:-translate-y-0.5 hover:border-coral/40 hover:bg-[var(--bx-glass-hover)] hover:text-coral hover:shadow-[0_8px_20px_rgba(31,45,65,0.1)]'
+
   return (
-    <header className="sticky top-0 z-30 border-b border-border-neutral bg-surface">
-      <div className="flex h-16 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
-        {/* Left: Sidebar toggles + Breadcrumb / Page Context */}
-        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+    <header
+      ref={headerRef}
+      className={cn(
+        'sticky top-3 z-30 px-4 transition-opacity duration-300 sm:px-6 lg:px-8 print:hidden',
+        isHidden ? 'pointer-events-none opacity-0' : 'pointer-events-auto opacity-100',
+      )}
+    >
+      <div className="mx-auto flex h-[62px] w-full max-w-[1360px] items-center justify-between gap-3 rounded-[24px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-nav)] px-3.5 shadow-[var(--bx-shadow-glass)] backdrop-blur-xl sm:px-4">
+        {/* Left: Mobile Drawer Button (<=820px) + Route Icon Badge + Date/Group & Page Title */}
+        <div className="flex min-w-0 items-center gap-3">
           <button
+            ref={mobileMenuBtnRef}
             type="button"
             onClick={onOpenMobileMenu}
             aria-label="Open navigation menu"
-            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm border border-border-neutral bg-ivory text-editorial-blue hover:bg-sand lg:hidden"
-          >
-            <Menu className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            aria-expanded={!isSidebarCollapsed}
-            aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-border-neutral bg-ivory text-editorial-blue hover:bg-sand lg:inline-flex"
-          >
-            {isSidebarCollapsed ? (
-              <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+            aria-controls="mobile-primary-nav"
+            className={cn(
+              'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all duration-200 min-[821px]:hidden',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral',
+              circleBtnClass,
+              isRevealing && 'bx-intro-pop',
             )}
+          >
+            <Menu className="h-[17px] w-[17px]" strokeWidth={1.8} aria-hidden="true" />
           </button>
 
-          <div className="min-w-0">
-            <div className="hidden md:block">
-              <Breadcrumbs items={breadcrumbs} />
-            </div>
-            <p className="truncate text-sm font-semibold text-editorial-blue md:text-xs md:font-medium md:text-charcoal/80">
-              {currentTitle}
+          <span
+            className={cn(
+              'hidden h-10 w-10 shrink-0 items-center justify-center rounded-full bg-coral/12 text-coral min-[480px]:inline-flex',
+              mobileSearchOpen && 'max-[620px]:hidden',
+              isRevealing && 'bx-intro-pop',
+            )}
+            aria-hidden="true"
+          >
+            <ActiveIcon className="h-[18px] w-[18px]" strokeWidth={1.9} />
+          </span>
+
+          <div
+            className={cn(
+              'min-w-0 leading-tight',
+              mobileSearchOpen && 'max-[620px]:hidden',
+              isRevealing && 'bx-intro-title-drop',
+            )}
+          >
+            <p className="flex items-center gap-1.5 truncate text-[11px] font-medium tracking-wide text-sage">
+              <span className="truncate">{formattedDate}</span>
+              <span className="hidden opacity-55 sm:inline" aria-hidden="true">
+                ·
+              </span>
+              <span className="hidden truncate font-semibold text-coral/90 sm:inline">
+                {activeRouteMeta.group}
+              </span>
             </p>
+            <h1 className="mt-0.5 truncate text-[16px] font-semibold tracking-tight text-charcoal sm:text-[17px]">
+              {activeRouteMeta.title}
+            </h1>
           </div>
         </div>
 
-        {/* Right: Quick Navigation Search + Notifications + Profile */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-          {/* Mobile Search Drawer Toggle (<640px) */}
-          <button
-            type="button"
-            onClick={() => {
-              setMobileSearchOpen((prev) => !prev)
-              setNotificationsOpen(false)
-              setProfileOpen(false)
+        {/* Right: Pill Search (270px -> 350px focus), Notification Bell, Settings, Round Avatar */}
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-2 sm:gap-2.5',
+            mobileSearchOpen && 'max-[620px]:flex-1 max-[620px]:justify-end',
+          )}
+        >
+          {/* Rounded Pill Search */}
+          <div
+            ref={(node) => {
+              searchBoxRef.current = node
+              if (searchPillRef) {
+                searchPillRef.current = node
+              }
             }}
-            aria-expanded={mobileSearchOpen}
-            aria-label={mobileSearchOpen ? 'Close quick module search' : 'Open quick module search'}
-            className={cn(
-              'inline-flex h-10 w-10 items-center justify-center rounded-sm border border-border-neutral bg-ivory/70 text-editorial-blue hover:bg-sand sm:hidden',
-              mobileSearchOpen && 'border-editorial-blue bg-sand',
-            )}
+            className="relative flex items-center"
           >
-            {mobileSearchOpen ? (
-              <X className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Search className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
+            <div
+              className={cn(
+                'relative flex h-10 items-center overflow-hidden rounded-full border border-[var(--bx-glass-border)] bg-[var(--bx-glass-input)] text-charcoal shadow-[inset_0_1px_2px_rgba(31,45,65,0.03)] backdrop-blur-sm transition-[width,background-color,border-color,box-shadow] duration-300 ease-out focus-within:border-coral/45 focus-within:bg-[var(--bx-glass-hover)] focus-within:shadow-[0_6px_20px_rgba(70,128,255,0.14)]',
+                mobileSearchOpen
+                  ? 'max-[820px]:w-[215px] max-[620px]:w-full max-[620px]:min-w-[200px]'
+                  : 'max-[820px]:w-10',
+                isRevealing && 'bx-intro-search-expand',
+                searchFocused
+                  ? 'min-[821px]:w-[260px] min-[960px]:w-[350px]'
+                  : 'min-[821px]:w-[215px] min-[960px]:w-[275px] min-[821px]:focus-within:w-[260px] min-[960px]:focus-within:w-[350px]',
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSearchOpen(true)
+                  setSearchFocused(true)
+                  window.requestAnimationFrame(() => searchInputRef.current?.focus())
+                }}
+                aria-label="Search workspace modules"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sage transition-colors hover:text-coral focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral"
+              >
+                <Search className="h-[17px] w-[17px]" strokeWidth={1.8} aria-hidden="true" />
+              </button>
 
-          {/* Global Module Search (Tablet/Desktop >=640px) */}
-          <div ref={searchBoxRef} className="relative hidden sm:block sm:w-56 md:w-64 lg:w-72">
-            <SearchField
-              value={searchQuery}
-              onValueChange={(val) => {
-                setSearchQuery(val)
-                setSearchOpen(true)
-              }}
-              onFocus={() => setSearchOpen(true)}
-              placeholder="Jump to module..."
-              aria-label="Search workspace modules"
-              className="h-9 bg-ivory/60 text-xs"
-            />
+              <input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onFocus={() => {
+                  setMobileSearchOpen(true)
+                  setSearchFocused(true)
+                  setActivePopover(null)
+                }}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchResults.length > 0) {
+                    e.preventDefault()
+                    handleSelectRoute(searchResults[0].path)
+                  }
+                }}
+                placeholder="Search modules..."
+                aria-label="Search workspace modules"
+                className={cn(
+                  'h-full min-w-0 flex-1 bg-transparent pr-2 text-[13px] text-charcoal outline-none placeholder:text-sage',
+                  !mobileSearchOpen &&
+                    'max-[820px]:pointer-events-none max-[820px]:w-0 max-[820px]:opacity-0',
+                )}
+              />
+
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('')
+                    searchInputRef.current?.focus()
+                  }}
+                  aria-label="Clear search query"
+                  className="mr-2 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-sage transition-colors hover:bg-sand hover:text-charcoal"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              ) : (
+                <kbd className="pointer-events-none mr-2.5 hidden shrink-0 items-center rounded-full border border-sand bg-[var(--bx-white-pure)] px-2 py-0.5 font-sans text-[10px] font-semibold text-sage min-[821px]:inline-flex">
+                  ⌘K
+                </kbd>
+              )}
+            </div>
 
             <AnimatePresence>
-              {searchOpen && (
+              {searchResultsOpen && (
                 <motion.div
-                  key="desktop-search-results"
-                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                  transition={BX_OVERLAY_TRANSITION}
-                  style={{ boxShadow: 'var(--bx-shadow-overlay)' }}
-                  className="absolute right-0 mt-1.5 w-80 rounded-sm border border-border-neutral bg-surface p-2"
+                  key="header-search-popover"
+                  id="header-search-panel"
                   role="region"
                   aria-label="Quick module search results"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16, ease: BX_EASE }}
+                  className="fixed inset-x-3 top-[5.25rem] z-40 rounded-[24px] border border-[var(--bx-glass-border-strong)] bg-[var(--bx-glass-modal)] p-2 shadow-[var(--bx-shadow-glass-lg)] backdrop-blur-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-80"
                 >
-                  <p className="border-b border-border-neutral px-2 pb-1.5 text-[11px] font-medium text-charcoal/70">
-                    Navigation jump (Ctrl/Tab accessible)
-                  </p>
                   {searchResults.length === 0 ? (
-                    <p className="px-2 py-3 text-xs text-charcoal/75">
+                    <p className="px-3 py-3 text-xs text-sage">
                       No modules match &ldquo;{searchQuery}&rdquo;.
                     </p>
                   ) : (
-                    <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto">
+                    <ul className="max-h-64 space-y-0.5 overflow-y-auto">
                       {searchResults.map((entry) => (
                         <li key={entry.id}>
                           <button
                             type="button"
+                            onMouseDown={(e) => e.preventDefault()}
                             onClick={() => handleSelectRoute(entry.path)}
-                            className="flex w-full items-center justify-between rounded-xs px-2.5 py-2 text-left text-xs transition-colors hover:bg-sand/70"
+                            className="flex w-full items-center justify-between rounded-full px-3 py-2 text-left text-xs transition-colors hover:bg-ivory"
                           >
-                            <span className="font-semibold text-editorial-blue">
-                              {entry.label}
-                            </span>
-                            <span className="text-[11px] text-charcoal/70">{entry.meta}</span>
+                            <span className="font-semibold text-charcoal">{entry.label}</span>
+                            <span className="text-[11px] text-sage">{entry.meta}</span>
                           </button>
                         </li>
                       ))}
@@ -242,23 +391,30 @@ export function TopHeader({
             </AnimatePresence>
           </div>
 
-          {/* Notification Center Toggle */}
-          <div ref={notifBoxRef} className="relative">
+          <div className="mx-0.5 hidden h-5 w-px bg-sand sm:block" aria-hidden="true" />
+
+          {/* Notification Bell Button + Popover (80ms stagger on intro) */}
+          <div ref={notifBoxRef} className="relative shrink-0">
             <button
               type="button"
-              onClick={() => {
-                setNotificationsOpen((prev) => !prev)
-                setProfileOpen(false)
-              }}
+              onClick={() => togglePopover('notifications')}
               aria-expanded={notificationsOpen}
               aria-controls="header-notifications-panel"
               aria-label="Toggle notifications panel"
+              style={isRevealing ? { animationDelay: '80ms' } : undefined}
               className={cn(
-                'inline-flex h-10 w-10 items-center justify-center rounded-sm border border-border-neutral bg-ivory/70 text-editorial-blue transition-colors hover:bg-sand sm:h-9 sm:w-9',
-                notificationsOpen && 'border-editorial-blue bg-sand',
+                'relative inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-200',
+                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral',
+                circleBtnClass,
+                notificationsOpen && 'ring-2 ring-coral/50',
+                isRevealing && 'bx-intro-pop',
               )}
             >
-              <Bell className="h-4 w-4" aria-hidden="true" />
+              <Bell className="h-[17px] w-[17px]" strokeWidth={1.8} aria-hidden="true" />
+              <span
+                className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-coral ring-2 ring-[var(--bx-white-pure)]"
+                aria-hidden="true"
+              />
             </button>
 
             <AnimatePresence>
@@ -268,170 +424,157 @@ export function TopHeader({
                   id="header-notifications-panel"
                   role="region"
                   aria-label="Notifications panel"
-                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                  transition={BX_OVERLAY_TRANSITION}
-                  style={{ boxShadow: 'var(--bx-shadow-overlay)' }}
-                  className="fixed inset-x-3 top-[4.25rem] rounded-sm border border-border-neutral bg-surface p-4 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80"
+                  initial={{ opacity: 0, y: -6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.16, ease: BX_EASE }}
+                  className="fixed inset-x-3 top-[5.25rem] z-40 rounded-[24px] border border-[var(--bx-glass-border-strong)] bg-[var(--bx-glass-modal)] p-4 shadow-[var(--bx-shadow-glass-lg)] backdrop-blur-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-80"
                 >
-                  <div className="flex items-center justify-between border-b border-border-neutral pb-2.5">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-editorial-blue">
+                  <div className="flex items-center justify-between border-b border-sand pb-2.5">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-charcoal">
                       Notifications
                     </span>
-                    <Badge variant="neutral">Live Workspace</Badge>
+                    <Badge variant="info" showDot>
+                      Live Workspace
+                    </Badge>
                   </div>
-                  <p className="mt-3 text-xs leading-relaxed text-charcoal/85">
-                    No unread alerts. Weather risk and prediction events are logged into SQLite
-                    and visible inside Executive Overview and Analytics.
+                  <p className="mt-3 text-xs leading-relaxed text-sage">
+                    No unread alerts. Weather risk checks, prediction runs, and project updates are
+                    tracked inside Executive Overview and Analytics.
                   </p>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
 
-          {/* Profile Menu */}
-          <div ref={profileBoxRef} className="relative">
+          {/* Settings Shortcut Button (160ms stagger on intro) */}
+          <button
+            type="button"
+            onClick={() => handleSelectRoute('/settings')}
+            aria-label="Open workspace settings"
+            aria-current={isSettingsActive ? 'page' : undefined}
+            style={isRevealing ? { animationDelay: '160ms' } : undefined}
+            className={cn(
+              'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-all duration-200',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral',
+              circleBtnClass,
+              isSettingsActive && 'ring-2 ring-coral/60 text-coral',
+              isRevealing && 'bx-intro-pop',
+            )}
+          >
+            <Settings className="h-[17px] w-[17px]" strokeWidth={1.8} aria-hidden="true" />
+          </button>
+
+          {/* Round User Avatar with White Ring + Account Dropdown (or Sign In Pill when logged out) */}
+          {user ? (
+            <div ref={profileBoxRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => togglePopover('profile')}
+                aria-expanded={profileOpen}
+                aria-controls="header-profile-menu"
+                aria-label="Open user account menu"
+                style={isRevealing ? { animationDelay: '240ms' } : undefined}
+                className={cn(
+                  'inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--bx-sidebar-bg)] text-xs font-semibold text-white ring-2 ring-[var(--bx-white-pure)] transition-all duration-200 hover:-translate-y-0.5',
+                  'shadow-[0_6px_18px_rgba(31,45,65,0.16)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral',
+                  profileOpen && 'ring-coral',
+                  isRevealing && 'bx-intro-pop',
+                )}
+              >
+                <span>{initials}</span>
+              </button>
+
+              <AnimatePresence>
+                {profileOpen && (
+                  <motion.div
+                    key="profile-popover"
+                    id="header-profile-menu"
+                    role="menu"
+                    aria-label="User profile menu"
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.16, ease: BX_EASE }}
+                    className="fixed inset-x-3 top-[5.25rem] z-40 rounded-[24px] border border-[var(--bx-glass-border-strong)] bg-[var(--bx-glass-modal)] p-2.5 shadow-[var(--bx-shadow-glass-lg)] backdrop-blur-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-64"
+                  >
+                    <div className="border-b border-sand px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-xs font-semibold text-charcoal">
+                          {user.full_name ?? 'Signed-in User'}
+                        </p>
+                        <Badge variant="info">{user.role_label}</Badge>
+                      </div>
+                      <p className="mt-0.5 truncate text-[11px] text-sage">
+                        @{user.username} · {user.email}
+                      </p>
+                    </div>
+
+                    <div className="mt-1.5 space-y-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleSelectRoute('/settings')}
+                        className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-xs font-medium text-charcoal transition-colors hover:bg-ivory hover:text-coral"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-sage" strokeWidth={1.8} aria-hidden="true" />
+                        <span>Profile &amp; Security</span>
+                      </button>
+                      {user.role === 'administrator' && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleSelectRoute('/users')}
+                          className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-xs font-medium text-charcoal transition-colors hover:bg-ivory hover:text-coral"
+                        >
+                          <Shield className="h-3.5 w-3.5 text-sage" strokeWidth={1.8} aria-hidden="true" />
+                          <span>User &amp; Role Management</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleSelectRoute('/design-system')}
+                        className="flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-xs font-medium text-charcoal transition-colors hover:bg-ivory hover:text-coral"
+                      >
+                        <Palette className="h-3.5 w-3.5 text-sage" strokeWidth={1.8} aria-hidden="true" />
+                        <span>Design System Reference</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setActivePopover(null)
+                          void logout().then(() => navigate('/login', { replace: true }))
+                        }}
+                        className="mt-1 flex w-full items-center gap-2.5 rounded-full px-3 py-2 text-left text-xs font-semibold text-status-danger transition-colors hover:bg-ivory"
+                      >
+                        <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          ) : (
             <button
               type="button"
-              onClick={() => {
-                setProfileOpen((prev) => !prev)
-                setNotificationsOpen(false)
-              }}
-              aria-expanded={profileOpen}
-              aria-controls="header-profile-menu"
-              aria-label="Open workspace user menu"
+              onClick={() => handleSelectRoute('/login')}
+              aria-label="Sign in to AI Bridge X"
+              style={isRevealing ? { animationDelay: '240ms' } : undefined}
               className={cn(
-                'inline-flex h-10 items-center gap-1.5 rounded-sm border border-border-neutral bg-ivory/70 px-2.5 text-xs font-medium text-editorial-blue transition-colors hover:bg-sand sm:h-9 sm:gap-2',
-                profileOpen && 'border-editorial-blue bg-sand',
+                'inline-flex h-10 items-center gap-1.5 rounded-full bg-coral px-4 text-xs font-semibold text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-coral-hover',
+                'shadow-[0_6px_16px_rgba(70,128,255,0.28)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral',
+                isRevealing && 'bx-intro-pop',
               )}
             >
-              <UserCircle2 className="h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
-              <span className="hidden sm:inline">{user?.full_name ?? 'Account'}</span>
-              {user && (
-                <Badge variant="info" className="hidden md:inline-flex">
-                  {user.role_label}
-                </Badge>
-              )}
-              <ChevronDown className="h-3.5 w-3.5 text-charcoal/70" aria-hidden="true" />
+              <LogIn className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
+              <span>Login</span>
             </button>
-
-            <AnimatePresence>
-              {profileOpen && (
-                <motion.div
-                  key="profile-popover"
-                  id="header-profile-menu"
-                  role="menu"
-                  aria-label="User profile menu"
-                  initial={{ opacity: 0, y: -4, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
-                  transition={BX_OVERLAY_TRANSITION}
-                  style={{ boxShadow: 'var(--bx-shadow-overlay)' }}
-                  className="fixed inset-x-3 top-[4.25rem] rounded-sm border border-border-neutral bg-surface p-2 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-64"
-                >
-                <div className="border-b border-border-neutral px-2.5 py-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="truncate text-xs font-semibold text-editorial-blue">
-                      {user?.full_name ?? 'Signed-in User'}
-                    </p>
-                    {user && <Badge variant="neutral">{user.role_label}</Badge>}
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] text-charcoal/75">
-                    {user ? `@${user.username} · ${user.email}` : 'Session inactive'}
-                  </p>
-                </div>
-
-                <div className="mt-1 space-y-0.5">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleSelectRoute('/settings')}
-                    className="flex w-full items-center gap-2 rounded-xs px-2.5 py-2 text-left text-xs font-medium text-charcoal hover:bg-sand/70 hover:text-editorial-blue"
-                  >
-                    <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Profile &amp; Security</span>
-                  </button>
-                  {user?.role === 'administrator' && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => handleSelectRoute('/users')}
-                      className="flex w-full items-center gap-2 rounded-xs px-2.5 py-2 text-left text-xs font-medium text-charcoal hover:bg-sand/70 hover:text-editorial-blue"
-                    >
-                      <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>User &amp; Role Management</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleSelectRoute('/design-system')}
-                    className="flex w-full items-center gap-2 rounded-xs px-2.5 py-2 text-left text-xs font-medium text-charcoal hover:bg-sand/70 hover:text-editorial-blue"
-                  >
-                    <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Design System Reference</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setProfileOpen(false)
-                      void logout().then(() => navigate('/login', { replace: true }))
-                    }}
-                    className="mt-1 flex w-full items-center gap-2 border-t border-border-neutral px-2.5 pt-2.5 pb-1.5 text-left text-xs font-semibold text-editorial-blue hover:bg-coral/15"
-                  >
-                    <LogOut className="h-3.5 w-3.5 text-coral" aria-hidden="true" />
-                    <span>Sign Out</span>
-                  </button>
-                </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
+          )}
         </div>
       </div>
-
-      <AnimatePresence>
-        {mobileSearchOpen && (
-          <motion.div
-            key="mobile-search-bar"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={BX_OVERLAY_TRANSITION}
-            className="overflow-hidden border-t border-border-neutral bg-ivory/80 px-3 py-2.5 sm:hidden"
-          >
-          <SearchField
-            value={searchQuery}
-            onValueChange={setSearchQuery}
-            placeholder="Jump to workspace module..."
-            aria-label="Search workspace modules on mobile"
-            className="h-10 bg-surface text-xs"
-          />
-          <ul className="mt-2 max-h-52 space-y-0.5 overflow-y-auto rounded-sm border border-border-neutral bg-surface p-1.5">
-            {searchResults.length === 0 ? (
-              <li className="px-2 py-2 text-xs text-charcoal/75">
-                No modules match &ldquo;{searchQuery}&rdquo;.
-              </li>
-            ) : (
-              searchResults.map((entry) => (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectRoute(entry.path)}
-                    className="flex w-full items-center justify-between rounded-xs px-2.5 py-2 text-left text-xs hover:bg-sand/70"
-                  >
-                    <span className="font-semibold text-editorial-blue">{entry.label}</span>
-                    <span className="text-[11px] text-charcoal/70">{entry.meta}</span>
-                  </button>
-                </li>
-              ))
-            )}
-          </ul>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </header>
   )
 }

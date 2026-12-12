@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react'
 import { History } from 'lucide-react'
 import {
   Bar,
@@ -9,38 +10,56 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { CSV_STAGE_BENCHMARKS, type DemoTaskProgressRecord } from '../../data/demoProgressData'
+import { CSV_STAGE_BENCHMARKS } from '../../data/demoProgressData'
+import {
+  CHART_AXIS_TICK,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_ITEM_STYLE,
+  CHART_TOOLTIP_LABEL_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from '../../lib/theme'
+import type { BackendTaskRecord } from '../../types/api'
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState } from '../ui'
 
 export interface ProgressChartsSectionProps {
-  tasks: DemoTaskProgressRecord[]
+  tasks: BackendTaskRecord[]
 }
 
-export function ProgressChartsSection({ tasks }: ProgressChartsSectionProps) {
-  const taskComparisonData = tasks.map((task) => ({
-    name: task.taskCode,
-    fullName: task.taskName.replace(' (Demo)', ''),
-    Planned: task.plannedProgressPct,
-    Actual: task.currentProgressPct,
-  }))
+export const ProgressChartsSection = memo(function ProgressChartsSection({
+  tasks,
+}: ProgressChartsSectionProps) {
+  const taskComparisonData = useMemo(
+    () =>
+      tasks.map((task) => ({
+        name: task.task_code,
+        fullName: task.task_name.replace(' (Demo)', ''),
+        Planned: task.planned_progress_pct,
+        Actual: task.actual_progress_pct,
+      })),
+    [tasks],
+  )
 
-  const stageChartData = CSV_STAGE_BENCHMARKS.map((item) => {
-    const matched = tasks.filter((t) => t.category === item.stage)
-    const avgDemoActual =
-      matched.length > 0
-        ? Math.round(matched.reduce((s, t) => s + t.currentProgressPct, 0) / matched.length)
-        : 0
-    const avgDemoPlanned =
-      matched.length > 0
-        ? Math.round(matched.reduce((s, t) => s + t.plannedProgressPct, 0) / matched.length)
-        : 0
-    return {
-      stage: item.stage.replace('Foundation ', 'Fdn. ').replace('Structural ', 'Struct. '),
-      Planned: avgDemoPlanned,
-      Actual: avgDemoActual,
-      hasData: matched.length > 0,
-    }
-  }).filter((row) => row.hasData)
+  const stageChartData = useMemo(
+    () =>
+      CSV_STAGE_BENCHMARKS.map((item) => {
+        const matched = tasks.filter((t) => t.category === item.stage)
+        const avgActual =
+          matched.length > 0
+            ? Math.round(matched.reduce((s, t) => s + t.actual_progress_pct, 0) / matched.length)
+            : 0
+        const avgPlanned =
+          matched.length > 0
+            ? Math.round(matched.reduce((s, t) => s + t.planned_progress_pct, 0) / matched.length)
+            : 0
+        return {
+          stage: item.stage.replace('Foundation ', 'Fdn. ').replace('Structural ', 'Struct. '),
+          Planned: avgPlanned,
+          Actual: avgActual,
+          hasData: matched.length > 0,
+        }
+      }).filter((row) => row.hasData),
+    [tasks],
+  )
 
   return (
     <div className="space-y-6">
@@ -51,11 +70,11 @@ export function ProgressChartsSection({ tasks }: ProgressChartsSectionProps) {
             <div>
               <CardTitle>Planned vs. Actual Progress (By Task)</CardTitle>
               <CardDescription>
-                Compares demo target completion % against current reported progress %.
+                Compares saved target completion % against recorded actual progress %.
               </CardDescription>
             </div>
-            <Badge variant="warning" showDot>
-              DEMO DATA
+            <Badge variant="info" showDot>
+              DATABASE DATA
             </Badge>
           </CardHeader>
           <CardContent className="flex-1">
@@ -72,18 +91,18 @@ export function ProgressChartsSection({ tasks }: ProgressChartsSectionProps) {
                     margin={{ top: 10, right: 10, left: -18, bottom: 8 }}
                     barGap={4}
                   >
-                    <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="name"
                       minTickGap={14}
-                      tick={{ fill: '#292D32', fontSize: 11 }}
-                      axisLine={{ stroke: '#DED7CB' }}
+                      tick={CHART_AXIS_TICK}
+                      axisLine={{ stroke: CHART_GRID_STROKE }}
                       tickLine={false}
                     />
                     <YAxis
                       domain={[0, 100]}
                       unit="%"
-                      tick={{ fill: '#292D32', fontSize: 11 }}
+                      tick={CHART_AXIS_TICK}
                       axisLine={false}
                       tickLine={false}
                     />
@@ -93,16 +112,13 @@ export function ProgressChartsSection({ tasks }: ProgressChartsSectionProps) {
                         const found = taskComparisonData.find((d) => d.name === label)
                         return found ? `${found.name} — ${found.fullName}` : String(label)
                       }}
-                      contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        borderColor: '#DED7CB',
-                        borderRadius: '4px',
-                        fontSize: '12px',
-                      }}
+                      contentStyle={CHART_TOOLTIP_STYLE}
+                      itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                      labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                     />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
-                    <Bar dataKey="Planned" name="Planned (%)" fill="#183153" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="Actual" name="Actual (%)" fill="#F0785F" radius={[2, 2, 0, 0]} />
+                    <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--bx-muted)' }} />
+                    <Bar dataKey="Actual" name="Actual (%)" fill="#4680ff" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Planned" name="Planned (%)" fill="#04a9f5" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -116,11 +132,11 @@ export function ProgressChartsSection({ tasks }: ProgressChartsSectionProps) {
             <div>
               <CardTitle>Progress by Construction Category</CardTitle>
               <CardDescription>
-                Average planned vs. actual completion % aggregated by construction stage.
+                Mean planned vs. actual completion % aggregated from saved task records.
               </CardDescription>
             </div>
-            <Badge variant="warning" showDot>
-              DEMO DATA
+            <Badge variant="info" showDot>
+              DATABASE DATA
             </Badge>
           </CardHeader>
           <CardContent className="flex-1">
@@ -137,32 +153,29 @@ export function ProgressChartsSection({ tasks }: ProgressChartsSectionProps) {
                     margin={{ top: 10, right: 12, left: -16, bottom: 8 }}
                     barGap={4}
                   >
-                    <CartesianGrid stroke="#DED7CB" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="stage"
-                      tick={{ fill: '#292D32', fontSize: 11 }}
-                      axisLine={{ stroke: '#DED7CB' }}
+                      tick={CHART_AXIS_TICK}
+                      axisLine={{ stroke: CHART_GRID_STROKE }}
                       tickLine={false}
                     />
                     <YAxis
                       domain={[0, 100]}
                       unit="%"
-                      tick={{ fill: '#292D32', fontSize: 11 }}
+                      tick={CHART_AXIS_TICK}
                       axisLine={false}
                       tickLine={false}
                     />
                     <Tooltip
                       formatter={(val, name) => [`${val ?? 0}%`, name]}
-                      contentStyle={{
-                        backgroundColor: '#FFFFFF',
-                        borderColor: '#DED7CB',
-                        borderRadius: '4px',
-                        fontSize: '12px',
-                      }}
+                      contentStyle={CHART_TOOLTIP_STYLE}
+                      itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                      labelStyle={CHART_TOOLTIP_LABEL_STYLE}
                     />
-                    <Legend wrapperStyle={{ fontSize: '12px' }} />
-                    <Bar dataKey="Planned" name="Stage Planned (%)" fill="#183153" radius={[2, 2, 0, 0]} />
-                    <Bar dataKey="Actual" name="Stage Actual (%)" fill="#8B9B91" radius={[2, 2, 0, 0]} />
+                    <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--bx-muted)' }} />
+                    <Bar dataKey="Actual" name="Stage Actual (%)" fill="#4680ff" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="Planned" name="Stage Planned (%)" fill="#00bcd4" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -186,10 +199,10 @@ export function ProgressChartsSection({ tasks }: ProgressChartsSectionProps) {
           <EmptyState
             icon={<History className="h-5 w-5 text-sage" />}
             title="Historical Time-Series Data Unavailable"
-            description="Neither data/construction_tasks.csv nor the FastAPI backend stores dated historical progress snapshots yet. Historical progress charts are intentionally withheld so time-series curves are never fabricated."
+            description="The workspace stores each task's latest progress snapshot and update timestamp rather than daily historical snapshots. Time-series trend curves are intentionally withheld so historical data is never invented."
           />
         </CardContent>
       </Card>
     </div>
   )
-}
+})

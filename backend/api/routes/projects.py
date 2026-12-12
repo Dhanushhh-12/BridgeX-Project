@@ -17,7 +17,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api.deps import get_current_user, require_roles
 from backend.db.database import get_db_connection, utc_now_iso
-from backend.services.platform_db_service import record_audit_event, serialize_task
+from backend.services.platform_db_service import (
+    recalculate_project_progress_in_db,
+    record_audit_event,
+    serialize_task,
+)
 from config import CONTRACTORS, TASK_TYPES
 
 router = APIRouter(prefix="/api/v1/projects", tags=["Projects (RBAC)"])
@@ -351,6 +355,7 @@ def create_project_task(
                 now,
             ),
         )
+        recalculate_project_progress_in_db(conn, proj["project_code"], current_user["id"])
         created = conn.execute(
             """
             SELECT t.*, p.name AS project_name
