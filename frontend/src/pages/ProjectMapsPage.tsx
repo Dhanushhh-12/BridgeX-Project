@@ -23,8 +23,9 @@ import {
 } from '../components/ui'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import type { DemoProjectRecord } from '../data/demoOverviewData'
-import { getBackendProjects, getHealth, invalidateApiCache, toUserErrorMessage } from '../services/apiClient'
-import type { HealthResponse, ManagedProjectRecord } from '../types/api'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { getBackendProjects, invalidateApiCache, toUserErrorMessage } from '../services/apiClient'
+import type { ManagedProjectRecord } from '../types/api'
 import { partitionProjectsByCoordinates } from '../utils/geoValidation'
 
 const STATUS_OPTIONS = [
@@ -59,6 +60,7 @@ function mapBackendProjectToMapRecord(proj: ManagedProjectRecord): DemoProjectRe
 }
 
 export function ProjectMapsPage() {
+  const { services, coreHealthy, isSyncing, syncVersion, syncNow } = usePlatformSync()
   const navigate = useNavigate()
   const [backendProjects, setBackendProjects] = useState<ManagedProjectRecord[]>([])
   const [backendLoadError, setBackendLoadError] = useState<string | null>(null)
@@ -70,22 +72,9 @@ export function ProjectMapsPage() {
   const [resetSignal, setResetSignal] = useState(0)
   const [healthNonce, setHealthNonce] = useState(0)
 
-  const [apiHealth, setApiHealth] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: HealthResponse | null
-  }>({ status: 'loading', data: null })
-
   useEffect(() => {
     const controller = new AbortController()
-    const forceRefresh = healthNonce > 0
-
-    getHealth({ signal: controller.signal, forceRefresh })
-      .then((data) => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'ready', data })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'error', data: null })
-      })
+    const forceRefresh = healthNonce > 0 || syncVersion > 0
 
     getBackendProjects({ signal: controller.signal, forceRefresh })
       .then((res) => {
@@ -105,7 +94,7 @@ export function ProjectMapsPage() {
     return () => {
       controller.abort()
     }
-  }, [healthNonce])
+  }, [healthNonce, syncVersion])
 
   const rawSourceProjects = useMemo(() => {
     return backendProjects
@@ -227,32 +216,40 @@ export function ProjectMapsPage() {
       <PageHeader
         eyebrow="Core Workspace"
         title="Interactive Project Maps"
-        description="Explore infrastructure project locations on free OpenStreetMap tiles paired with live site weather and ML duration probes."
+        description="Explore infrastructure project locations with live site weather and schedule duration forecasts."
         breadcrumbs={[{ label: 'Project Maps' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {apiHealth.status === 'ready' && apiHealth.data ? (
-              <Badge variant="success" showDot>
-                API {apiHealth.data.version}: {apiHealth.data.status}
-              </Badge>
-            ) : apiHealth.status === 'loading' ? (
-              <Badge variant="neutral">Checking API...</Badge>
-            ) : (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            )}
+            <Badge
+              variant={
+                services.backend === 'Offline'
+                  ? 'critical'
+                  : !coreHealthy
+                    ? 'warning'
+                    : services.backend === 'Connecting'
+                      ? 'neutral'
+                      : 'success'
+              }
+              showDot
+            >
+              {services.backend === 'Connecting'
+                ? 'Connecting...'
+                : coreHealthy
+                  ? 'Online'
+                  : services.backend}
+            </Badge>
             <Button
               size="sm"
               variant="outline"
-              isLoading={apiHealth.status === 'loading'}
+              isLoading={isSyncing}
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={() => {
                 invalidateApiCache()
+                void syncNow({ probeWeather: false, bumpDataVersion: true })
                 setHealthNonce((n) => n + 1)
               }}
             >
-              Check Backend
+              Sync Map
             </Button>
             <Button
               size="sm"
@@ -274,20 +271,19 @@ export function ProjectMapsPage() {
         }
       />
 
-      {/* Transparent Location Data Provenance Notice */}
+      {/* Location Data Notice */}
       <Card variant="sand" padding="sm">
         <div className="flex flex-wrap items-start justify-between gap-3 text-xs text-charcoal">
           <div className="flex items-start gap-2.5">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
             <p className="leading-relaxed">
-              <strong className="text-editorial-blue">Location Data Provenance:</strong>{' '}
-              <code>Live Workspace Projects</code> loads only saved records from SQLite project storage
-              within your access scope. Selecting any marker retrieves live site weather and, when
-              linked tasks exist, benchmark duration forecasts.
+              <strong className="text-editorial-blue">Corridor Map:</strong>{' '}
+              Showing saved infrastructure sites within your workspace access scope. Select any map
+              marker to view live site weather and duration forecasts.
             </p>
           </div>
           <Badge variant="info">
-            {`Live Database: ${rawSourceProjects.length} Mapped`}
+            {`Mapped Sites: ${rawSourceProjects.length}`}
           </Badge>
         </div>
       </Card>
@@ -433,7 +429,7 @@ export function ProjectMapsPage() {
                   Keyboard-accessible list synchronized with map filters and marker focus.
                 </CardDescription>
               </div>
-              <Badge variant="info">DATABASE DATA</Badge>
+              <Badge variant="info">Saved Records</Badge>
             </CardHeader>
             <CardContent>
               <Table

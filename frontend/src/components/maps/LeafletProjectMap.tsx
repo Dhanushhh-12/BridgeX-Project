@@ -170,7 +170,7 @@ export function LeafletProjectMap({
                       {project.latitude.toFixed(3)}, {project.longitude.toFixed(3)})
                     </p>
                     <p>
-                      <strong>Manager:</strong> {project.manager ?? 'Not assigned (No DB)'}
+                      <strong>Manager:</strong> {project.manager ?? 'Unassigned'}
                     </p>
                     <p>
                       <strong>Progress:</strong> {project.actualProgressPct}% (Plan{' '}
@@ -184,7 +184,7 @@ export function LeafletProjectMap({
 
                   <div className="flex items-center justify-between gap-2 pt-1">
                     <Badge variant={project.id.startsWith('demo-') ? 'warning' : 'info'}>
-                      {project.id.startsWith('demo-') ? 'DEMO DATA' : 'DATABASE DATA'}
+                      {project.id.startsWith('demo-') ? 'Sample Site' : 'Active Site'}
                     </Badge>
                     <Link to={`/projects/${project.id}`}>
                       <Button size="sm" variant="secondary">

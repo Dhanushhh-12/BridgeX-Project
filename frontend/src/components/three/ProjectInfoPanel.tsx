@@ -111,7 +111,7 @@ export function ProjectInfoPanel({
               <span className="bx-label">
                 {project.project_code} · {project.project_type}
               </span>
-              {project.is_demo_reference && <Badge variant="neutral">Seeded Reference</Badge>}
+              {project.is_demo_reference && <Badge variant="neutral">Sample Project</Badge>}
             </div>
             <CardTitle className="mt-1 truncate">{project.name}</CardTitle>
             <CardDescription className="truncate">{project.corridor}</CardDescription>
@@ -274,8 +274,8 @@ export function ProjectInfoPanel({
             {(weatherState.status === 'error' || weatherState.status === 'idle') && (
               <p className="mt-1.5 text-[11px] text-charcoal/65">
                 {project.latitude === null
-                  ? 'Add valid coordinates in Projects to enable site weather telemetry.'
-                  : 'Open-Meteo weather telemetry unavailable while offline.'}
+                  ? 'Add valid coordinates in Projects to enable site weather forecasts.'
+                  : 'Live site weather is currently offline.'}
               </p>
             )}
           </div>

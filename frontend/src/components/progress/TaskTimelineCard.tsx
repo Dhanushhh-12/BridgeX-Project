@@ -33,7 +33,7 @@ export function TaskTimelineCard({
           </CardDescription>
         </div>
         <Badge variant="info" showDot>
-          DATABASE DATA
+          Saved Records
         </Badge>
       </CardHeader>
 
@@ -54,11 +54,9 @@ export function TaskTimelineCard({
         <div className="flex items-start gap-2.5 rounded-sm border border-border-neutral bg-sand/55 p-3 text-xs text-charcoal">
           <CalendarOff className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p>
-            <strong className="text-editorial-blue">Task Calendar Dates Not Stored:</strong>{' '}
-            <code>construction_tasks</code> stores task durations in days (
-            <code>planned_duration_days</code>, <code>actual_duration_days</code>) plus{' '}
-            <code>updated_at</code> without task start/end calendar dates. Bars below visualize
-            day counts honestly without inventing task schedules.
+            <strong className="text-editorial-blue">Duration Variance View:</strong>{' '}
+            Task bars compare planned duration versus recorded actual days across active tasks.
+            Calendar start and finish dates appear in the project header when specified.
           </p>
         </div>
 

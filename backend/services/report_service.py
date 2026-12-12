@@ -32,7 +32,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from backend.db.database import get_db_connection
+from backend.db.database import get_db_connection, ist_now_iso
 from config import CONTRACTORS, DATA_DIR, DATASET_PATH, MODEL_PATH, TASK_TYPES
 from predict import load_trained_model, predict_duration
 from weather import count_rainy_days, get_rainfall_forecast
@@ -784,7 +784,7 @@ def generate_report_payload(
     else:
         raise ReportValidationError(f"Unsupported report_type '{report_type}'.")
 
-    generated_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    generated_at = ist_now_iso()
     return {
         "report_type": report_type,
         "title": catalog_entry["title"],

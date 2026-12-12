@@ -11,6 +11,9 @@ import type {
   BackendProjectDetailResponse,
   BackendTasksResponse,
   CreateProjectPayload,
+  CreateTaskPayload,
+  ExplainPredictionPayload,
+  ExplainPredictionResponse,
   HealthResponse,
   LoginPayload,
   ManagedProjectRecord,
@@ -18,19 +21,25 @@ import type {
   PlatformAnalyticsResponse,
   PredictionRequestPayload,
   PredictionResponse,
+  ProgressHistoryResponse,
+  RecordProjectProgressPayload,
+  RecordProjectProgressResponse,
   RegisterPayload,
   ReportGenerationPayload,
   ReportPreviewResponse,
   ReportsCatalogResponse,
+  ServerTimePayload,
   SystemInfoResponse,
   UpdateProjectPayload,
   UsersListResponse,
   WeatherResponse,
+  WorkspaceDelayInsightsResponse,
 } from '../types/api'
 import { frontendEnv } from './env'
 
 let authTokenProvider: () => string | null = () => null
 let unauthorizedHandler: ((reason?: string) => void) | null = null
+let serverTimeObserver: ((serverTime: ServerTimePayload) => void) | null = null
 
 export function configureAuthClient(options: {
   getToken: () => string | null
@@ -38,6 +47,26 @@ export function configureAuthClient(options: {
 }): void {
   authTokenProvider = options.getToken
   unauthorizedHandler = options.onUnauthorized
+}
+
+export function subscribeServerTimeUpdates(
+  observer: ((serverTime: ServerTimePayload) => void) | null,
+): void {
+  serverTimeObserver = observer
+}
+
+function maybePublishServerTime(payload: unknown): void {
+  if (!serverTimeObserver || !payload || typeof payload !== 'object') return
+  const candidate = payload as { server_time?: unknown }
+  const st =
+    candidate.server_time && typeof candidate.server_time === 'object'
+      ? (candidate.server_time as ServerTimePayload)
+      : 'timestamp_ms' in candidate && 'timezone' in candidate
+        ? (candidate as ServerTimePayload)
+        : null
+  if (st && typeof st.timestamp_ms === 'number' && typeof st.iso_8601 === 'string') {
+    serverTimeObserver(st)
+  }
 }
 
 function getAuthHeader(): Record<string, string> {
@@ -110,6 +139,64 @@ export function toUserErrorMessage(err: unknown, fallback: string): string {
   return fallback
 }
 
+export function formatDataSourceLabel(rawSource?: string | null): string {
+  const normalized = (rawSource ?? '').trim().toUpperCase()
+  if (normalized === 'DATABASE DATA') return 'Saved Records'
+  if (normalized === 'LIVE API DATA') return 'Live Telemetry'
+  if (normalized.includes('SYNTHETIC')) return 'Historical Baseline'
+  if (normalized.includes('DEMO')) return 'Sample Project'
+  return rawSource?.trim() || 'Workspace Data'
+}
+
+export function formatReportDataSource(rawSource?: string | null): string {
+  const text = (rawSource ?? '').trim()
+  if (!text) return 'Workspace Records'
+  const lower = text.toLowerCase()
+  if (lower.includes('construction_tasks.csv') || lower.includes('synthetic dataset')) {
+    return 'Historical Task Benchmarks'
+  }
+  if (lower.includes('delay_predictor') || lower.includes('xgboost')) {
+    return 'Duration Prediction Engine'
+  }
+  if (lower.includes('weather.py') || lower.includes('open-meteo')) {
+    return 'Live Site Weather Service'
+  }
+  if (lower.includes('segformer') || lower.includes('cv outputs') || lower.includes('pillow')) {
+    return 'Site Inspection Analytics'
+  }
+  if (lower.includes('financial ledger')) {
+    return 'Financial Ledger Integration'
+  }
+  return text.replace(/\([^)]*\.(?:py|pkl|csv|db)[^)]*\)/gi, '').trim() || 'Workspace Records'
+}
+
+export function formatReportCatalogDescription(reportType: string, fallback: string): string {
+  switch (reportType) {
+    case 'construction_progress':
+      return 'Task duration benchmarks and stage-level variance across historical construction tasks.'
+    case 'ml_prediction':
+      return 'Predicted task duration benchmarks across construction stages and model accuracy metrics.'
+    case 'weather_risk':
+      return 'Live daily rainfall forecasts and rainy-day risk counts for selected project site coordinates.'
+    case 'computer_vision':
+      return 'Visual pixel difference scores, surface region shifts, and verification status from inspection records.'
+    case 'project_analytics':
+      return 'Contractor task counts, planned vs. actual durations, overrun averages, and material cost totals.'
+    case 'executive_summary':
+      return 'Per-project executive dossier covering financial budgets, cost ledgers, and contract milestones.'
+    default:
+      return fallback
+  }
+}
+
+export function formatReportUnavailableReason(reason?: string | null): string {
+  const text = (reason ?? '').trim()
+  if (!text || /sqlite|schema|table|backend|\.csv|\.py|\.pkl/i.test(text)) {
+    return 'Financial ledger tracking is not enabled yet. Please select one of the available operational reports above.'
+  }
+  return text
+}
+
 function statusFallbackMessage(status: number): string {
   switch (status) {
     case 400:
@@ -169,12 +256,18 @@ function parseErrorMessage(rawText: string, status: number): string {
       return statusFallbackMessage(422)
     }
   } catch {
-    // Non-JSON upstream error body
+    // Non-JSON upstream error body (e.g. Vite proxy ECONNREFUSED 500)
+    if (
+      status >= 500 &&
+      (!rawText.trim() || /proxy error|econnrefused/i.test(rawText))
+    ) {
+      return 'The platform service is currently unreachable. Please verify the backend server is running and retry.'
+    }
   }
   return statusFallbackMessage(status)
 }
 
-async function requestJson<T>(
+async function requestJsonOnce<T>(
   path: string,
   init: RequestInit = {},
   timeoutMs = 10000,
@@ -213,7 +306,9 @@ async function requestJson<T>(
     }
 
     try {
-      return JSON.parse(rawText) as T
+      const parsed = JSON.parse(rawText) as T
+      maybePublishServerTime(parsed)
+      return parsed
     } catch {
       throw new ApiClientError('Received an unreadable response from the service.', response.status)
     }
@@ -237,6 +332,61 @@ async function requestJson<T>(
   } finally {
     window.clearTimeout(timer)
     externalSignal?.removeEventListener('abort', onExternalAbort)
+  }
+}
+
+function isRetryableError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') {
+    return false
+  }
+  if (!(err instanceof ApiClientError)) {
+    return false
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false
+  }
+  return err.status === 0 || err.status === 502 || err.status === 503 || err.status === 504
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    function onAbort() {
+      window.clearTimeout(timer)
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 10000,
+  retries?: number,
+): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase()
+  const maxRetries = retries ?? (method === 'GET' ? 2 : 0)
+
+  let attempt = 0
+  while (true) {
+    try {
+      return await requestJsonOnce<T>(path, init, timeoutMs)
+    } catch (err) {
+      if (attempt >= maxRetries || !isRetryableError(err)) {
+        throw err
+      }
+      const backoffMs = 350 * Math.pow(2, attempt)
+      attempt += 1
+      await sleepWithSignal(backoffMs, init.signal)
+    }
   }
 }
 
@@ -332,6 +482,15 @@ function uploadFormWithProgress<T>(
 
     xhr.send(formData)
   })
+}
+
+export function getServerTime(options?: ApiRequestOptions): Promise<ServerTimePayload> {
+  return requestJson<ServerTimePayload>(
+    '/api/v1/time',
+    { signal: options?.signal },
+    6000,
+    1,
+  )
 }
 
 export function getHealth(options?: ApiRequestOptions): Promise<HealthResponse> {
@@ -597,10 +756,46 @@ export function patchUpdateProject(
   invalidateApiCache('/api/v1/projects')
   invalidateApiCache('/api/v1/tasks')
   invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/reports')
   return requestJson<{ status: string; project: ManagedProjectRecord }>(
     `/api/v1/projects/${encodeURIComponent(projectCode)}`,
     {
       method: 'PATCH',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function postRecordProjectProgress(
+  projectCode: string,
+  payload: RecordProjectProgressPayload,
+): Promise<RecordProjectProgressResponse> {
+  invalidateApiCache('/api/v1/projects')
+  invalidateApiCache('/api/v1/tasks')
+  invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/reports')
+  return requestJson<RecordProjectProgressResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectCode)}/progress`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function postCreateTask(
+  projectCode: string,
+  payload: CreateTaskPayload,
+): Promise<{ status: string; task: BackendTasksResponse['tasks'][number] }> {
+  invalidateApiCache('/api/v1/tasks')
+  invalidateApiCache('/api/v1/projects')
+  invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/predictions')
+  invalidateApiCache('/api/v1/reports')
+  return requestJson<{ status: string; task: BackendTasksResponse['tasks'][number] }>(
+    `/api/v1/projects/${encodeURIComponent(projectCode)}/tasks`,
+    {
+      method: 'POST',
       body: JSON.stringify(payload),
     },
   )
@@ -631,6 +826,28 @@ export function getBackendProjectDetail(
   )
 }
 
+export function getProjectProgressHistory(
+  projectCode: string,
+  limit = 50,
+  options?: ApiRequestOptions,
+): Promise<ProgressHistoryResponse> {
+  return cachedGetJson<ProgressHistoryResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectCode)}/progress/history?limit=${limit}`,
+    options,
+  )
+}
+
+export function getTaskProgressHistory(
+  taskCode: string,
+  limit = 50,
+  options?: ApiRequestOptions,
+): Promise<ProgressHistoryResponse> {
+  return cachedGetJson<ProgressHistoryResponse>(
+    `/api/v1/tasks/${encodeURIComponent(taskCode)}/history?limit=${limit}`,
+    options,
+  )
+}
+
 export function getBackendTasks(
   limit = 50,
   offset = 0,
@@ -648,11 +865,15 @@ export function patchBackendTask(
     status?: 'Completed' | 'In Progress' | 'Pending' | 'Delayed'
     actual_progress_pct?: number
     actual_duration_days?: number
+    update_date?: string
+    description?: string
   },
 ): Promise<{ status: string; task: BackendTasksResponse['tasks'][number] }> {
   invalidateApiCache('/api/v1/tasks')
   invalidateApiCache('/api/v1/projects')
   invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/predictions')
+  invalidateApiCache('/api/v1/reports')
   return requestJson(`/api/v1/tasks/${encodeURIComponent(taskCode)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
@@ -663,4 +884,38 @@ export function getPlatformAnalytics(
   options?: ApiRequestOptions,
 ): Promise<PlatformAnalyticsResponse> {
   return cachedGetJson<PlatformAnalyticsResponse>('/api/v1/analytics', options)
+}
+
+export function postExplainPrediction(
+  payload: ExplainPredictionPayload,
+  options?: ApiRequestOptions,
+): Promise<ExplainPredictionResponse> {
+  invalidateApiCache('/api/v1/analytics')
+  invalidateApiCache('/api/v1/predictions')
+  return requestJson<ExplainPredictionResponse>(
+    '/api/v1/predictions/explain',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal: options?.signal,
+    },
+    payload.include_ai_brief ? 45000 : 18000,
+  )
+}
+
+export function getWorkspaceDelayInsights(
+  params?: { projectCode?: string; includeWeather?: boolean },
+  options?: ApiRequestOptions,
+): Promise<WorkspaceDelayInsightsResponse> {
+  const search = new URLSearchParams()
+  if (params?.projectCode && params.projectCode !== 'all') {
+    search.set('project_code', params.projectCode)
+  }
+  search.set('include_weather', String(params?.includeWeather ?? true))
+  const qs = search.toString() ? `?${search.toString()}` : ''
+  return cachedGetJson<WorkspaceDelayInsightsResponse>(
+    `/api/v1/predictions/workspace-insights${qs}`,
+    options,
+    20000,
+  )
 }

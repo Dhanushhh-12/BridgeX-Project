@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import { useReducedMotion } from '../../hooks/useReducedMotion'
 import { useAnimatedNumber, useGsapStagger } from '../../lib/motion'
+import { SkeletonBlock } from '../ui'
 
 export interface KpiSummaryGridProps {
   totalProjects: number
@@ -113,11 +114,12 @@ export function KpiSummaryGrid({
     {
       id: 'total',
       title: 'Total Projects',
-      value: dbStatus === 'error' ? 'Unavailable' : dbStatus === 'loading' ? '...' : String(animTotal),
+      isLoading: dbStatus === 'loading',
+      value: dbStatus === 'error' ? 'Offline' : String(animTotal),
       delta:
         dbStatus === 'error'
-          ? 'Database unavailable'
-          : `${animCompleted} Completed · ${seededReferenceOnly ? 'Seeded Ref' : 'Database'}`,
+          ? 'Project data unavailable'
+          : `${animCompleted} Completed · ${seededReferenceOnly ? 'Sample Portfolio' : 'Active Portfolio'}`,
       bgClass: 'bg-[#4680ff]/82',
       trend: 'up' as const,
       graphic: 'line' as const,
@@ -125,10 +127,11 @@ export function KpiSummaryGrid({
     {
       id: 'active',
       title: 'Active Projects',
-      value: dbStatus === 'error' ? 'Unavailable' : dbStatus === 'loading' ? '...' : String(animActive),
+      isLoading: dbStatus === 'loading',
+      value: dbStatus === 'error' ? 'Offline' : String(animActive),
       delta:
         dbStatus === 'error'
-          ? 'Database unavailable'
+          ? 'Project data unavailable'
           : `${animAtRisk} At Delay Risk`,
       bgClass: 'bg-[#00bcd4]/82',
       trend: atRiskProjects > 0 ? ('down' as const) : ('up' as const),
@@ -137,14 +140,13 @@ export function KpiSummaryGrid({
     {
       id: 'avg-progress',
       title: 'Avg. Construction Progress',
+      isLoading: dbStatus === 'loading',
       value:
         dbStatus === 'error'
-          ? 'Unavailable'
-          : dbStatus === 'loading'
-            ? '...'
-            : averageProgressPct !== null
-              ? `${animAvgProgress}%`
-              : '—',
+          ? 'Offline'
+          : averageProgressPct !== null
+            ? `${animAvgProgress}%`
+            : '—',
       delta: 'Duration-weighted task average',
       bgClass: 'bg-[#4caf50]/82',
       trend: 'up' as const,
@@ -153,15 +155,14 @@ export function KpiSummaryGrid({
     {
       id: 'ml-avg',
       title: 'Avg. Predicted Duration',
+      isLoading: mlStatus === 'loading',
       value:
-        mlStatus === 'loading'
-          ? '...'
-          : mlStatus === 'ready' && averagePredictedDurationDays !== null
-            ? `${animMlAvg}d`
-            : 'Unavailable',
+        mlStatus === 'ready' && averagePredictedDurationDays !== null
+          ? `${animMlAvg}d`
+          : 'Offline',
       delta:
         mlStatus === 'ready'
-          ? 'XGBoost live duration estimate'
+          ? 'Estimated completion duration'
           : mlStatus === 'error'
             ? 'Prediction service offline'
             : 'No benchmark tasks',
@@ -192,9 +193,13 @@ export function KpiSummaryGrid({
           >
             <div className="min-w-0 flex-1">
               <p className="truncate text-[14px] font-normal text-white/95">{item.title}</p>
-              <p className="mt-1 text-[28px] font-light leading-tight tracking-tight text-white bx-tabular">
-                {item.value}
-              </p>
+              {item.isLoading ? (
+                <SkeletonBlock className="mt-2 h-8 w-24 bg-white/30" />
+              ) : (
+                <p className="mt-1 text-[28px] font-light leading-tight tracking-tight text-white bx-tabular">
+                  {item.value}
+                </p>
+              )}
               <p className="mt-1.5 flex items-center gap-1 truncate text-xs text-white/70">
                 <TrendIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">{item.delta}</span>

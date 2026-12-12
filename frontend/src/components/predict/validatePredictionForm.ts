@@ -1,5 +1,11 @@
 import { CONTRACTORS, TASK_TYPES } from '../../data/mlModelMetadata'
-import type { PredictionRequestPayload } from '../../types/api'
+import type { DelayRiskLevel, PredictionRequestPayload } from '../../types/api'
+
+export function riskBadgeVariant(level: DelayRiskLevel): 'critical' | 'warning' | 'success' {
+  if (level === 'High') return 'critical'
+  if (level === 'Medium') return 'warning'
+  return 'success'
+}
 
 export interface PredictionFormState {
   task_type: string

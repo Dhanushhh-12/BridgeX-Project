@@ -29,8 +29,10 @@ import {
   type TableColumn,
 } from '../components/ui'
 import { useDebouncedValue } from '../hooks/useDebouncedValue'
-import { getBackendProjects, getHealth, invalidateApiCache, toUserErrorMessage } from '../services/apiClient'
-import type { HealthResponse, ManagedProjectRecord } from '../types/api'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { getBackendProjects, invalidateApiCache, toUserErrorMessage } from '../services/apiClient'
+import { formatIstDateTime } from '../utils/dateTime'
+import type { ManagedProjectRecord } from '../types/api'
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'all', label: 'All Statuses' },
@@ -46,6 +48,7 @@ const PAGE_SIZE_OPTIONS = [
 ]
 
 export function ProjectsPage() {
+  const { services, coreHealthy, syncVersion, syncNow } = usePlatformSync()
   const [searchQuery, setSearchQuery] = useState('')
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 180)
   const [statusFilter, setStatusFilter] = useState('all')
@@ -59,11 +62,6 @@ export function ProjectsPage() {
   const [pageSize, setPageSize] = useState<number>(10)
   const [reloadNonce, setReloadNonce] = useState(0)
 
-  const [apiHealth, setApiHealth] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: HealthResponse | null
-  }>({ status: 'loading', data: null })
-
   const [projectsState, setProjectsState] = useState<{
     status: 'loading' | 'ready' | 'error'
     projects: ManagedProjectRecord[]
@@ -73,15 +71,7 @@ export function ProjectsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const force = reloadNonce > 0
-
-    getHealth({ signal: controller.signal, forceRefresh: force })
-      .then((data) => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'ready', data })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'error', data: null })
-      })
+    const force = reloadNonce > 0 || syncVersion > 0
 
     getBackendProjects({ signal: controller.signal, forceRefresh: force })
       .then((res) => {
@@ -108,7 +98,7 @@ export function ProjectsPage() {
     return () => {
       controller.abort()
     }
-  }, [reloadNonce])
+  }, [reloadNonce, syncVersion])
 
   const typeOptions = useMemo(() => {
     const unique = Array.from(new Set(projectsState.projects.map((p) => p.project_type))).sort()
@@ -234,6 +224,7 @@ export function ProjectsPage() {
     invalidateApiCache()
     setProjectsState((prev) => ({ ...prev, status: 'loading', error: null }))
     setReloadNonce((n) => n + 1)
+    void syncNow({ probeWeather: false, bumpDataVersion: true })
   }
 
   const hasActiveFilters =
@@ -252,10 +243,10 @@ export function ProjectsPage() {
         : 'info'
   const dbBadgeText =
     projectsState.status === 'error'
-      ? 'SERVICE UNAVAILABLE'
+      ? 'Offline'
       : projectsState.status === 'loading'
-        ? 'Loading DB'
-        : 'DATABASE DATA'
+        ? 'Loading...'
+        : 'Connected'
 
   const columns: TableColumn<ManagedProjectRecord>[] = useMemo(
     () => [
@@ -269,7 +260,7 @@ export function ProjectsPage() {
               {row.project_code}
             </span>
             {row.is_demo_reference && (
-              <span className="block font-mono text-[10px] text-charcoal/65">Seeded Ref</span>
+              <span className="block font-mono text-[10px] text-charcoal/65">Sample</span>
             )}
           </div>
         ),
@@ -313,17 +304,22 @@ export function ProjectsPage() {
       },
       {
         key: 'start_date',
-        header: 'Start / Target',
+        header: 'Schedule & Updated (IST)',
         sortable: true,
         render: (row) => (
-          <span className="font-mono text-xs text-charcoal/85">
-            {row.start_date || '—'} &rarr; {row.expected_completion || '—'}
-          </span>
+          <div className="space-y-0.5 text-xs">
+            <span className="block font-mono text-charcoal/85">
+              {row.start_date || '—'} &rarr; {row.expected_completion || '—'}
+            </span>
+            <span className="block font-mono text-[10px] text-charcoal/65">
+              Updated {formatIstDateTime(row.updated_at)}
+            </span>
+          </div>
         ),
       },
       {
         key: 'actual_progress_pct',
-        header: 'Progress (DB)',
+        header: 'Progress',
         sortable: true,
         render: (row) => (
           <div className="min-w-[110px] space-y-1">
@@ -384,22 +380,26 @@ export function ProjectsPage() {
         breadcrumbs={[{ label: 'Projects' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {apiHealth.status === 'ready' && apiHealth.data ? (
-              <Badge
-                variant={apiHealth.data.status === 'healthy' ? 'success' : 'warning'}
-                showDot
-              >
-                API {apiHealth.data.version}: {apiHealth.data.status}
-              </Badge>
-            ) : apiHealth.status === 'error' ? (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            ) : (
-              <Badge variant="neutral">Checking API...</Badge>
-            )}
+            <Badge
+              variant={
+                services.backend === 'Offline'
+                  ? 'critical'
+                  : !coreHealthy
+                    ? 'warning'
+                    : services.backend === 'Connecting'
+                      ? 'neutral'
+                      : 'success'
+              }
+              showDot
+            >
+              {services.backend === 'Connecting'
+                ? 'Connecting...'
+                : coreHealthy
+                  ? 'Online'
+                  : services.backend}
+            </Badge>
             <Badge variant={dbBadgeVariant} showDot>
-              {dbBadgeText}
+              Projects: {dbBadgeText}
             </Badge>
             <Button
               size="sm"
@@ -408,23 +408,23 @@ export function ProjectsPage() {
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={refreshFromBackend}
             >
-              Refresh DB
+              Sync Projects
             </Button>
           </div>
         }
       />
 
-      {/* Transparent SQLite Persistence Notice */}
+      {/* Workspace Summary Notice */}
       <Card variant="sand" padding="sm">
         <div className="flex items-start gap-2.5 text-xs text-charcoal">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p className="leading-relaxed">
-            <strong className="text-editorial-blue">Database Grounding:</strong> This directory
-            loads saved project records from workspace storage (<strong>DATABASE DATA</strong>).
+            <strong className="text-editorial-blue">Portfolio Directory:</strong> Browse saved
+            infrastructure project corridors below.
             {summaryStats.seededOnly &&
-              ' Current records are the initial seeded reference projects until an Administrator adds new project corridors below.'}{' '}
-            Click <strong>View Details</strong> on any row to inspect linked tasks, live Open-Meteo
-            weather, and XGBoost ML benchmarks.
+              ' Sample reference projects are shown until an Administrator adds custom projects.'}{' '}
+            Click <strong>View Details</strong> on any row to inspect linked tasks, site weather,
+            and schedule duration forecasts.
           </p>
         </div>
       </Card>

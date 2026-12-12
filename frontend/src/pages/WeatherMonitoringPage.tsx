@@ -30,7 +30,9 @@ import {
   WeatherRiskIndicators,
 } from '../components/weather'
 import { validateWeatherInputs } from '../data/weatherGuidance'
+import { usePlatformSync } from '../context/usePlatformSync'
 import { getBackendProjects, getWeather, toUserErrorMessage } from '../services/apiClient'
+import { formatIstDateTime, formatIstTime } from '../utils/dateTime'
 import type { DailyRainfallPoint, ManagedProjectRecord, WeatherResponse } from '../types/api'
 
 const FORECAST_DAY_OPTIONS = [
@@ -49,6 +51,7 @@ const DEFAULT_WEATHER_SITE = {
 }
 
 export function WeatherMonitoringPage() {
+  const { syncVersion, synchronizedNowMs, reportWeatherLiveStatus } = usePlatformSync()
   const [siteProjects, setSiteProjects] = useState<ManagedProjectRecord[]>([])
   const [selectedSiteId, setSelectedSiteId] = useState<string>('custom')
   const [latInput, setLatInput] = useState<string>(String(DEFAULT_WEATHER_SITE.latitude))
@@ -70,9 +73,6 @@ export function WeatherMonitoringPage() {
   })
   const [sitesLoaded, setSitesLoaded] = useState(false)
   const [fetchNonce, setFetchNonce] = useState(0)
-  const [lastUpdated, setLastUpdated] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-  )
 
   const [weatherState, setWeatherState] = useState<{
     status: 'loading' | 'ready' | 'error'
@@ -85,7 +85,7 @@ export function WeatherMonitoringPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getBackendProjects({ signal: controller.signal })
+    getBackendProjects({ signal: controller.signal, forceRefresh: syncVersion > 0 })
       .then((res) => {
         if (controller.signal.aborted) return
         const geoProjects = res.projects.filter(
@@ -103,7 +103,7 @@ export function WeatherMonitoringPage() {
     return () => {
       controller.abort()
     }
-  }, [])
+  }, [syncVersion])
 
   useEffect(() => {
     if (!sitesLoaded) return
@@ -115,18 +115,12 @@ export function WeatherMonitoringPage() {
         days: activeQuery.days,
         thresholdMm: activeQuery.thresholdMm,
       },
-      { signal: controller.signal },
+      { signal: controller.signal, forceRefresh: fetchNonce > 0 || syncVersion > 0 },
     )
       .then((data) => {
         if (!controller.signal.aborted) {
           setWeatherState({ status: 'ready', data, error: null })
-          setLastUpdated(
-            new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            }),
-          )
+          reportWeatherLiveStatus(true)
         }
       })
       .catch((err) => {
@@ -139,6 +133,7 @@ export function WeatherMonitoringPage() {
               'Weather information could not be retrieved. Please try again.',
             ),
           })
+          reportWeatherLiveStatus(false)
         }
       })
     return () => {
@@ -150,7 +145,9 @@ export function WeatherMonitoringPage() {
     activeQuery.longitude,
     activeQuery.thresholdMm,
     fetchNonce,
+    reportWeatherLiveStatus,
     sitesLoaded,
+    syncVersion,
   ])
 
   const siteOptions = useMemo(
@@ -303,23 +300,25 @@ export function WeatherMonitoringPage() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-3 py-1.5 text-xs text-charcoal backdrop-blur-xs">
               <Calendar className="h-3.5 w-3.5 text-editorial-blue" aria-hidden="true" />
-              Updated: {lastUpdated}
+              {weatherState.data?.fetched_at
+                ? `Synced: ${formatIstTime(weatherState.data.fetched_at, true)}`
+                : `Time: ${formatIstTime(synchronizedNowMs, true)}`}
             </span>
             <Badge
               variant={
                 weatherState.status === 'ready'
                   ? 'info'
                   : weatherState.status === 'error'
-                    ? 'critical'
+                    ? 'warning'
                     : 'neutral'
               }
               showDot
             >
               {weatherState.status === 'ready'
-                ? 'LIVE API DATA'
+                ? 'Online'
                 : weatherState.status === 'error'
-                  ? 'SERVICE UNAVAILABLE'
-                  : 'Checking Weather...'}
+                  ? 'Service Unavailable'
+                  : 'Connecting...'}
             </Badge>
             <Button
               size="sm"
@@ -334,20 +333,16 @@ export function WeatherMonitoringPage() {
         }
       />
 
-      {/* Transparent Data Provenance Notice */}
+      {/* Weather Coverage Notice */}
       <Card variant="sand" padding="sm">
         <div className="flex items-start gap-2.5 text-xs text-charcoal">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p className="leading-relaxed">
-            <strong className="text-editorial-blue">Real Weather Integration:</strong> Site selector
-            coordinates load from saved projects (<strong>DATABASE DATA</strong>) or manual
-            coordinates you enter, while all rainfall numbers, daily dates, and rainy-day counts come{' '}
-            <strong>live from Open-Meteo</strong> (<strong>LIVE API DATA</strong>) and are recorded
-            in project weather logs.
+            <strong className="text-editorial-blue">Weather Monitoring:</strong> Select a saved
+            project site or enter custom coordinates to retrieve 1–16 day rainfall forecasts and
+            rainy-day risk alerts.
             {weatherState.data?.fetched_at &&
-              ` Upstream fetched at ${new Date(weatherState.data.fetched_at).toLocaleString()}.`}{' '}
-            Air temperature, wind speed, and precipitation probability are not provided by the
-            current feed and remain marked unavailable.
+              ` Forecast retrieved ${formatIstDateTime(weatherState.data.fetched_at, true)}.`}
           </p>
         </div>
       </Card>
@@ -358,8 +353,8 @@ export function WeatherMonitoringPage() {
           <div>
             <CardTitle>Site Location &amp; Threshold Controls</CardTitle>
             <CardDescription>
-              Select a demo project site or custom coordinates and configure your rainfall alert
-              threshold (<code>threshold_mm</code>).
+              Select a project site or custom coordinates and configure your rainfall alert
+              threshold in millimeters.
             </CardDescription>
           </div>
           <span className="inline-flex items-center gap-1.5 font-mono text-xs text-editorial-blue">
@@ -434,10 +429,14 @@ export function WeatherMonitoringPage() {
       {/* Live Summary Metrics Bar */}
       <section aria-label="Rainfall Forecast Summary" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card padding="sm">
-          <p className="bx-label">Weather Source</p>
+          <p className="bx-label">Weather Status</p>
           <p className="mt-1.5 inline-flex items-center gap-1.5 text-lg font-semibold text-editorial-blue">
             <CheckCircle2 className="h-4 w-4 text-sage" aria-hidden="true" />
-            {weatherState.data?.source ?? 'Open-Meteo'}
+            {weatherState.status === 'ready'
+              ? 'Available'
+              : weatherState.status === 'error'
+                ? 'Offline'
+                : 'Checking...'}
           </p>
           <p className="mt-0.5 text-[11px] text-charcoal/75">{activeQuery.siteLabel}</p>
         </Card>
@@ -463,7 +462,6 @@ export function WeatherMonitoringPage() {
           </p>
           <p className="mt-0.5 text-[11px] text-charcoal/75">
             Days &ge; {weatherState.data?.rain_threshold_mm ?? activeQuery.thresholdMm} mm
-            (<code>count_rainy_days</code>)
           </p>
         </Card>
 

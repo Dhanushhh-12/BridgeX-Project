@@ -1,6 +1,8 @@
 import { memo, useMemo } from 'react'
 import { History } from 'lucide-react'
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
@@ -18,15 +20,141 @@ import {
   CHART_TOOLTIP_LABEL_STYLE,
   CHART_TOOLTIP_STYLE,
 } from '../../lib/theme'
-import type { BackendTaskRecord } from '../../types/api'
+import type { BackendTaskRecord, ProgressHistoryRecord } from '../../types/api'
+import { formatIstDate } from '../../utils/dateTime'
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, EmptyState } from '../ui'
+
+export interface ProgressTimelineChartProps {
+  historyEntries: ProgressHistoryRecord[]
+  selectedProjectLabel?: string
+}
+
+export const ProgressTimelineChart = memo(function ProgressTimelineChart({
+  historyEntries,
+  selectedProjectLabel,
+}: ProgressTimelineChartProps) {
+  const timelineChartData = useMemo(() => {
+    const projectSnaps = historyEntries.filter((entry) => entry.entity_type === 'project')
+    const source = projectSnaps.length > 0 ? projectSnaps : historyEntries
+    return [...source]
+      .sort((a, b) => {
+        const dateA = a.update_date || a.recorded_at.slice(0, 10)
+        const dateB = b.update_date || b.recorded_at.slice(0, 10)
+        const cmp = dateA.localeCompare(dateB)
+        return cmp !== 0 ? cmp : a.id - b.id
+      })
+      .map((entry) => {
+        const rawDate = entry.update_date || entry.recorded_at.slice(0, 10)
+        return {
+          id: entry.id,
+          dateLabel: formatIstDate(rawDate),
+          rawDate,
+          Actual: entry.actual_progress_pct,
+          Planned: entry.planned_progress_pct,
+          notes: entry.notes || 'Progress snapshot',
+          actor: entry.recorded_by_username,
+        }
+      })
+  }, [historyEntries])
+
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>
+            Progress Over Time{selectedProjectLabel ? ` — ${selectedProjectLabel}` : ''}
+          </CardTitle>
+          <CardDescription>
+            Chronological progress snapshots preserved across update dates without overwriting prior records.
+          </CardDescription>
+        </div>
+        <Badge variant={timelineChartData.length > 0 ? 'info' : 'neutral'} showDot>
+          {timelineChartData.length > 0
+            ? `${timelineChartData.length} Snapshot${timelineChartData.length === 1 ? '' : 's'}`
+            : 'Select Project'}
+        </Badge>
+      </CardHeader>
+      <CardContent className="pt-0">
+        {timelineChartData.length === 0 ? (
+          <EmptyState
+            icon={<History className="h-5 w-5 text-sage" />}
+            title="Select a Project or Record Progress"
+            description="Choose a specific project or record a dated progress update to chart multi-date progress trajectories."
+          />
+        ) : (
+          <div className="h-[260px] w-full min-w-0" aria-label="Chronological multi-date progress chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={timelineChartData}
+                margin={{ top: 12, right: 16, left: -16, bottom: 8 }}
+              >
+                <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="dateLabel"
+                  tick={CHART_AXIS_TICK}
+                  axisLine={{ stroke: CHART_GRID_STROKE }}
+                  tickLine={false}
+                />
+                <YAxis
+                  domain={[0, 100]}
+                  unit="%"
+                  tick={CHART_AXIS_TICK}
+                  axisLine={false}
+                  tickLine={false}
+                />
+                <Tooltip
+                  formatter={(val, name) => [`${val ?? 0}%`, name]}
+                  labelFormatter={(label, payload) => {
+                    const item = payload?.[0]?.payload as { notes?: string; actor?: string } | undefined
+                    return item?.notes
+                      ? `${label} — ${item.notes} (@${item.actor ?? 'system'})`
+                      : String(label)
+                  }}
+                  contentStyle={CHART_TOOLTIP_STYLE}
+                  itemStyle={CHART_TOOLTIP_ITEM_STYLE}
+                  labelStyle={CHART_TOOLTIP_LABEL_STYLE}
+                />
+                <Legend wrapperStyle={{ fontSize: '12px', color: 'var(--bx-muted)' }} />
+                <Area
+                  type="monotone"
+                  dataKey="Actual"
+                  name="Actual Progress (%)"
+                  stroke="#4680ff"
+                  fill="#4680ff"
+                  fillOpacity={0.18}
+                  strokeWidth={2.5}
+                  dot={{ r: 4 }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="Planned"
+                  name="Planned Target (%)"
+                  stroke="#00bcd4"
+                  fill="#00bcd4"
+                  fillOpacity={0.08}
+                  strokeWidth={2}
+                  strokeDasharray="4 4"
+                  dot={{ r: 3 }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+})
 
 export interface ProgressChartsSectionProps {
   tasks: BackendTaskRecord[]
+  historyEntries?: ProgressHistoryRecord[]
+  selectedProjectLabel?: string
 }
 
 export const ProgressChartsSection = memo(function ProgressChartsSection({
   tasks,
+  historyEntries = [],
+  selectedProjectLabel,
 }: ProgressChartsSectionProps) {
   const taskComparisonData = useMemo(
     () =>
@@ -74,7 +202,7 @@ export const ProgressChartsSection = memo(function ProgressChartsSection({
               </CardDescription>
             </div>
             <Badge variant="info" showDot>
-              DATABASE DATA
+              Saved Records
             </Badge>
           </CardHeader>
           <CardContent className="flex-1">
@@ -136,7 +264,7 @@ export const ProgressChartsSection = memo(function ProgressChartsSection({
               </CardDescription>
             </div>
             <Badge variant="info" showDot>
-              DATABASE DATA
+              Saved Records
             </Badge>
           </CardHeader>
           <CardContent className="flex-1">
@@ -184,25 +312,11 @@ export const ProgressChartsSection = memo(function ProgressChartsSection({
         </Card>
       </div>
 
-      {/* Chart 3: Honest Unavailable State for Progress Over Time */}
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Progress Over Time (Historical Trend)</CardTitle>
-            <CardDescription>
-              Time-series trajectory of physical construction completion across reporting dates.
-            </CardDescription>
-          </div>
-          <Badge variant="neutral">No Historical Series</Badge>
-        </CardHeader>
-        <CardContent className="pt-0">
-          <EmptyState
-            icon={<History className="h-5 w-5 text-sage" />}
-            title="Historical Time-Series Data Unavailable"
-            description="The workspace stores each task's latest progress snapshot and update timestamp rather than daily historical snapshots. Time-series trend curves are intentionally withheld so historical data is never invented."
-          />
-        </CardContent>
-      </Card>
+      {/* Chart 3: Chronological Multi-Date Progress Trajectory */}
+      <ProgressTimelineChart
+        historyEntries={historyEntries}
+        selectedProjectLabel={selectedProjectLabel}
+      />
     </div>
   )
 })

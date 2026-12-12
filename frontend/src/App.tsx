@@ -6,6 +6,7 @@ import { AppShell } from './components/layout'
 import { LoadingIndicator } from './components/ui'
 import { NAV_ITEMS } from './config/navigation'
 import { AuthProvider } from './context/AuthContext'
+import { PlatformSyncProvider } from './context/PlatformSyncContext'
 
 const LandingPage = lazy(() =>
   import('./pages/LandingPage').then((m) => ({ default: m.LandingPage })),
@@ -75,6 +76,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <AuthProvider>
+      <PlatformSyncProvider>
       <BrowserRouter>
         <Suspense fallback={<LoadingIndicator label="Loading workspace module..." />}>
           <Routes>
@@ -143,6 +145,7 @@ export function App() {
           </Routes>
         </Suspense>
       </BrowserRouter>
+      </PlatformSyncProvider>
     </AuthProvider>
     </MotionConfig>
   )

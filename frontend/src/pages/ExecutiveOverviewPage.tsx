@@ -20,25 +20,25 @@ import {
   CardTitle,
   ErrorState,
   Select,
+  SkeletonBlock,
   Table,
   type TableColumn,
 } from '../components/ui'
 import {
-  getHealth,
+  formatDataSourceLabel,
   getPlatformAnalytics,
-  getSystemInfo,
   getWeather,
   invalidateApiCache,
   postPredict,
   toUserErrorMessage,
 } from '../services/apiClient'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstDateTime, formatIstTime } from '../utils/dateTime'
 import type {
   ActivityEventRecord,
   AnalyticsProjectSummary,
-  HealthResponse,
   PlatformAnalyticsResponse,
   PredictionResponse,
-  SystemInfoResponse,
   WeatherResponse,
 } from '../types/api'
 
@@ -59,6 +59,18 @@ const STATUS_OPTIONS = [
 ]
 
 export function ExecutiveOverviewPage() {
+  const {
+    isSyncing,
+    coreHealthy,
+    optionalDegraded,
+    services,
+    lastSyncedAt,
+    synchronizedNowMs,
+    syncVersion,
+    errorMessage: syncError,
+    syncNow,
+    reportWeatherLiveStatus,
+  } = usePlatformSync()
   const pageRef = useRef<HTMLDivElement | null>(null)
   const reducedMotion = useReducedMotion()
   useGsapScrollSections(pageRef, '.bx-scroll-section', reducedMotion)
@@ -70,14 +82,6 @@ export function ExecutiveOverviewPage() {
 
   const [weatherNonce, setWeatherNonce] = useState<number>(0)
   const [mlNonce, setMlNonce] = useState<number>(0)
-
-  // Live Backend & Service Status State (/health & /system-info?probe_weather=true)
-  const [healthState, setHealthState] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    health: HealthResponse | null
-    system: SystemInfoResponse | null
-    error: string | null
-  }>({ status: 'loading', health: null, system: null, error: null })
 
   // Persisted SQLite Portfolio & Telemetry State (GET /api/v1/analytics)
   const [analyticsState, setAnalyticsState] = useState<{
@@ -99,10 +103,6 @@ export function ExecutiveOverviewPage() {
     items: BenchmarkPredictionItem[]
     error: string | null
   }>({ status: 'loading', items: [], error: null })
-
-  const [lastRefreshed, setLastRefreshed] = useState<string>(() =>
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-  )
 
   const persistedProjects: AnalyticsProjectSummary[] = useMemo(
     () => analyticsState.data?.projects ?? [],
@@ -148,28 +148,7 @@ export function ExecutiveOverviewPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const force = refreshToken > 0
-    Promise.all([
-      getHealth({ signal: controller.signal, forceRefresh: force }),
-      getSystemInfo(false, { signal: controller.signal, forceRefresh: force }),
-    ])
-      .then(([health, system]) => {
-        if (!controller.signal.aborted) {
-          setHealthState({ status: 'ready', health, system, error: null })
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted) return
-        setHealthState({
-          status: 'error',
-          health: null,
-          system: null,
-          error: toUserErrorMessage(
-            err,
-            'Platform health status is temporarily unavailable.',
-          ),
-        })
-      })
+    const force = refreshToken > 0 || syncVersion > 0
 
     getPlatformAnalytics({ signal: controller.signal, forceRefresh: force })
       .then((data) => {
@@ -192,7 +171,7 @@ export function ExecutiveOverviewPage() {
     return () => {
       controller.abort()
     }
-  }, [refreshToken])
+  }, [refreshToken, syncVersion])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -210,13 +189,14 @@ export function ExecutiveOverviewPage() {
         days: weatherDays,
         thresholdMm: 5.0,
       },
-      { signal: controller.signal, forceRefresh: refreshToken > 0 || weatherNonce > 0 },
+      { signal: controller.signal, forceRefresh: refreshToken > 0 || weatherNonce > 0 || syncVersion > 0 },
     )
       .then((data) => {
         settled = true
         window.clearTimeout(loadingTimer)
         if (!controller.signal.aborted) {
           setWeatherState({ status: 'ready', data, error: null })
+          reportWeatherLiveStatus(true)
         }
       })
       .catch((err) => {
@@ -231,13 +211,22 @@ export function ExecutiveOverviewPage() {
             'Weather information could not be retrieved right now.',
           ),
         })
+        reportWeatherLiveStatus(false)
       })
     return () => {
       settled = true
       window.clearTimeout(loadingTimer)
       controller.abort()
     }
-  }, [weatherDays, weatherTarget.latitude, weatherTarget.longitude, refreshToken, weatherNonce])
+  }, [
+    weatherDays,
+    weatherTarget.latitude,
+    weatherTarget.longitude,
+    refreshToken,
+    weatherNonce,
+    syncVersion,
+    reportWeatherLiveStatus,
+  ])
 
   const projectsWithTasks = useMemo(
     () => filteredProjects.filter((p) => p.benchmark_task !== null),
@@ -353,13 +342,10 @@ export function ExecutiveOverviewPage() {
   function handleRefreshAll() {
     invalidateApiCache()
     mlCacheRef.current.clear()
-    setHealthState((prev) => ({ ...prev, status: 'loading', error: null }))
+    void syncNow({ probeWeather: true, bumpDataVersion: true })
     setAnalyticsState((prev) => ({ ...prev, status: 'loading', error: null }))
     setWeatherState((prev) => ({ ...prev, status: 'loading', error: null }))
     setMlState((prev) => ({ ...prev, status: 'loading', error: null }))
-    setLastRefreshed(
-      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    )
     setRefreshToken((prev) => prev + 1)
   }
 
@@ -469,34 +455,30 @@ export function ExecutiveOverviewPage() {
       },
       {
         key: 'timestamp',
-        header: 'Recorded At',
+        header: 'Recorded At (IST)',
         render: (row) => (
           <span className="font-mono text-xs text-charcoal/80">
-            {new Date(row.timestamp).toLocaleString()}
+            {formatIstDateTime(row.timestamp)}
           </span>
         ),
       },
       {
         key: 'source',
         header: 'Source',
-        render: (row) => <Badge variant="info">{row.source}</Badge>,
+        render: (row) => <Badge variant="info">{formatDataSourceLabel(row.source)}</Badge>,
       },
     ],
     [],
   )
 
   const isAnyLoading =
-    healthState.status === 'loading' ||
+    isSyncing ||
     analyticsState.status === 'loading' ||
     weatherState.status === 'loading' ||
     mlState.status === 'loading'
 
   const hasActiveFilters =
     selectedProjectId !== 'all' || selectedPeriod !== 'all' || selectedStatus !== 'all'
-
-  const services = healthState.system?.services
-  const overallHealthy =
-    healthState.status === 'ready' && healthState.health?.status === 'healthy'
 
   return (
     <div ref={pageRef} className="space-y-6">
@@ -509,20 +491,33 @@ export function ExecutiveOverviewPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-3 py-1.5 text-xs text-charcoal backdrop-blur-xs">
               <Calendar className="h-3.5 w-3.5 text-editorial-blue" aria-hidden="true" />
-              <span>Updated: {lastRefreshed}</span>
+              <span>
+                {lastSyncedAt
+                  ? `Synced: ${formatIstTime(lastSyncedAt, true)}`
+                  : `Time: ${formatIstTime(synchronizedNowMs, true)}`}
+              </span>
             </span>
 
-            {healthState.status === 'ready' && healthState.health ? (
-              <Badge variant={overallHealthy ? 'success' : 'warning'} showDot>
-                API {healthState.health.version}: {healthState.health.status}
-              </Badge>
-            ) : healthState.status === 'error' ? (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            ) : (
-              <Badge variant="neutral">Checking API...</Badge>
-            )}
+            <Badge
+              variant={
+                services.backend === 'Offline'
+                  ? 'critical'
+                  : !coreHealthy || optionalDegraded
+                    ? 'warning'
+                    : services.backend === 'Connecting'
+                      ? 'neutral'
+                      : 'success'
+              }
+              showDot
+            >
+              {services.backend === 'Offline'
+                ? 'Offline'
+                : !coreHealthy || optionalDegraded
+                  ? 'Degraded'
+                  : services.backend === 'Connecting'
+                    ? 'Connecting...'
+                    : 'Online'}
+            </Badge>
 
             <Button
               variant="primary"
@@ -531,80 +526,105 @@ export function ExecutiveOverviewPage() {
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={handleRefreshAll}
             >
-              Refresh Live Data
+              Sync Workspace
             </Button>
           </div>
         }
       />
 
-      {/* Transparent Data Grounding & Runtime Service Probes */}
+      {/* Platform Summary & Service Status */}
       <Card variant="sand" padding="sm">
         <div className="space-y-3 text-xs text-charcoal">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
               <p className="leading-relaxed">
-                <strong className="text-editorial-blue">Data Source Transparency:</strong>{' '}
-                Portfolio metrics, construction progress bars, and activity logs are computed live
-                from saved workspace project records (<strong>DATABASE DATA</strong>). Weather
-                forecasts, task duration estimates, and AI assistant status are queried live from
-                platform services (<strong>LIVE API DATA</strong>). Progress formula:
-                planned-duration-weighted average across linked tasks.
+                <strong className="text-editorial-blue">Portfolio Overview:</strong>{' '}
+                Monitoring project progress, schedule duration forecasts, site weather risk, and
+                inspection activity across active infrastructure corridors.
                 {kpiMetrics.seededReferenceOnly &&
-                  ' Note: current portfolio rows are seeded demo reference projects until you add custom projects.'}
+                  ' Sample reference projects are shown until custom projects are added.'}
               </p>
             </div>
-            {healthState.status === 'ready' && healthState.system && (
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium text-editorial-blue">
+            {coreHealthy && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-editorial-blue">
                 <CheckCircle2 className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-                {healthState.system.application_name} ({healthState.system.backend_status})
+                Core Backend Online
               </span>
             )}
           </div>
 
-          {services && (
+          {isSyncing && services.backend === 'Connecting' ? (
+            <div className="flex flex-wrap items-center gap-2 border-t border-border-neutral pt-2.5">
+              <SkeletonBlock className="h-5 w-28" />
+              <SkeletonBlock className="h-5 w-32" />
+              <SkeletonBlock className="h-5 w-28" />
+              <SkeletonBlock className="h-5 w-28" />
+              <SkeletonBlock className="h-5 w-28" />
+            </div>
+          ) : (
             <div className="flex flex-wrap items-center gap-2 border-t border-border-neutral pt-2.5">
               <span className="inline-flex items-center gap-1 font-semibold text-editorial-blue">
-                <Database className="h-3.5 w-3.5" aria-hidden="true" /> Platform Services:
+                <Database className="h-3.5 w-3.5" aria-hidden="true" /> Service Status:
               </span>
-              <Badge variant={services.database.connected ? 'success' : 'critical'} showDot>
-                Database: {services.database.connected ? 'DATABASE DATA' : 'SERVICE UNAVAILABLE'}
-              </Badge>
-              <Badge variant={services.ml_model.loaded ? 'info' : 'critical'} showDot>
-                XGBoost ML: {services.ml_model.loaded ? 'LIVE API DATA' : 'SERVICE UNAVAILABLE'}
+              <Badge variant={services.database === 'Online' ? 'success' : 'critical'} showDot>
+                SQLite: {services.database}
               </Badge>
               <Badge
                 variant={
-                  weatherState.status === 'ready' || services.weather.status === 'healthy'
+                  services.mlModel === 'Online'
                     ? 'info'
-                    : weatherState.status === 'error' || services.weather.status === 'unavailable'
-                      ? 'critical'
+                    : services.mlModel === 'Model Not Loaded'
+                      ? 'warning'
+                      : 'critical'
+                }
+                showDot
+              >
+                XGBoost: {services.mlModel}
+              </Badge>
+              <Badge
+                variant={
+                  services.computerVision === 'Online'
+                    ? 'info'
+                    : services.computerVision === 'Degraded'
+                      ? 'warning'
+                      : 'critical'
+                }
+                showDot
+              >
+                Vision: {services.computerVision}
+              </Badge>
+              <Badge
+                variant={
+                  weatherState.status === 'ready' || services.weather === 'Online'
+                    ? 'info'
+                    : weatherState.status === 'error' || services.weather === 'Service Unavailable'
+                      ? 'warning'
                       : 'neutral'
                 }
                 showDot
               >
-                Open-Meteo:{' '}
-                {weatherState.status === 'ready' || services.weather.status === 'healthy'
-                  ? 'LIVE API DATA'
-                  : weatherState.status === 'error' || services.weather.status === 'unavailable'
-                    ? 'SERVICE UNAVAILABLE'
-                    : 'Checking...'}
+                Weather:{' '}
+                {weatherState.status === 'ready' || services.weather === 'Online'
+                  ? 'Online'
+                  : weatherState.status === 'error' || services.weather === 'Service Unavailable'
+                    ? 'Service Unavailable'
+                    : 'Connecting'}
               </Badge>
-              <Badge variant={services.ollama.status === 'healthy' ? 'info' : 'critical'} showDot>
-                Ollama ({services.ollama.model}):{' '}
-                {services.ollama.status === 'healthy' ? 'LIVE API DATA' : 'SERVICE UNAVAILABLE'}
+              <Badge variant={services.ollama === 'Online' ? 'info' : 'neutral'} showDot>
+                Ollama AI: {services.ollama}
               </Badge>
             </div>
           )}
         </div>
       </Card>
 
-      {healthState.status === 'error' && (
+      {services.backend === 'Offline' && (
         <ErrorState
           compact
           title="Platform Service Temporarily Unavailable"
           message={
-            healthState.error ??
+            syncError ??
             'Live workspace health checks could not be completed. Retry to refresh status.'
           }
           action={
@@ -703,7 +723,7 @@ export function ExecutiveOverviewPage() {
                 variant={analyticsState.status === 'error' ? 'critical' : 'info'}
                 showDot
               >
-                {analyticsState.status === 'error' ? 'SERVICE UNAVAILABLE' : 'DATABASE DATA'}
+                {analyticsState.status === 'error' ? 'Offline' : 'Saved Records'}
               </Badge>
             </CardHeader>
             <CardContent className="p-[24px]">
@@ -737,53 +757,53 @@ export function ExecutiveOverviewPage() {
         </div>
       </div>
 
-      {/* Live SQLite Database Telemetry & Counts */}
+      {/* Operational Portfolio Totals */}
       {analyticsState.data && (
         <div className="bx-scroll-section">
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Live Platform Integration Summary</CardTitle>
+                <CardTitle>Workspace Activity Totals</CardTitle>
                 <CardDescription>
-                  Verified portfolio counts from workspace records
+                  Summary counts across workspace records
                   {analyticsState.data.generated_at
-                    ? ` · Checked ${new Date(analyticsState.data.generated_at).toLocaleString()}`
+                    ? ` · Snapshot generated ${formatIstDateTime(analyticsState.data.generated_at, true)}`
                     : ''}
                   .
                 </CardDescription>
               </div>
               <Badge variant="info" showDot>
-                DATABASE DATA
+                Saved Records
               </Badge>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-                  <p className="bx-label">DB Projects</p>
+                  <p className="bx-label">Projects</p>
                   <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
                     {analyticsState.data.database_counts.projects}
                   </p>
                 </div>
                 <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-                  <p className="bx-label">DB Tasks</p>
+                  <p className="bx-label">Tasks</p>
                   <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
                     {analyticsState.data.database_counts.tasks}
                   </p>
                 </div>
                 <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-                  <p className="bx-label">ML Runs Logged</p>
+                  <p className="bx-label">Forecast Runs</p>
                   <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
                     {analyticsState.data.database_counts.ml_predictions_logged}
                   </p>
                 </div>
                 <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-                  <p className="bx-label">Weather Queries</p>
+                  <p className="bx-label">Weather Checks</p>
                   <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
                     {analyticsState.data.database_counts.weather_forecasts_logged}
                   </p>
                 </div>
                 <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-                  <p className="bx-label">CV Analyses</p>
+                  <p className="bx-label">Site Inspections</p>
                   <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
                     {analyticsState.data.database_counts.cv_analyses_logged}
                   </p>

@@ -8,6 +8,8 @@ Saves the 5-panel visual report inside data/images/reports/.
 """
 
 import os
+import matplotlib
+matplotlib.use("Agg")  # Safe non-interactive backend for FastAPI worker threads
 import matplotlib.pyplot as plt
 import numpy as np
 import torch

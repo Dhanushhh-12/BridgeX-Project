@@ -43,8 +43,13 @@ import {
   type TableColumn,
 } from '../components/ui'
 import { cn } from '../lib/cn'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstDateTime } from '../utils/dateTime'
 import {
   downloadReportExport,
+  formatReportCatalogDescription,
+  formatReportDataSource,
+  formatReportUnavailableReason,
   getReportsCatalog,
   postReportPreview,
   toUserErrorMessage,
@@ -71,6 +76,7 @@ const ROW_LIMIT_OPTIONS = [
 ]
 
 export function ReportsPage() {
+  const { syncVersion } = usePlatformSync()
   const [catalogState, setCatalogState] = useState<{
     status: 'loading' | 'ready' | 'error'
     data: ReportsCatalogResponse | null
@@ -101,7 +107,7 @@ export function ReportsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getReportsCatalog({ signal: controller.signal, forceRefresh: catalogNonce > 0 })
+    getReportsCatalog({ signal: controller.signal, forceRefresh: catalogNonce > 0 || syncVersion > 0 })
       .then((data) => {
         if (!controller.signal.aborted) {
           setCatalogState({ status: 'ready', data, error: null })
@@ -122,7 +128,7 @@ export function ReportsPage() {
     return () => {
       controller.abort()
     }
-  }, [catalogNonce])
+  }, [catalogNonce, syncVersion])
 
   const selectedCatalogItem: ReportCatalogItem | null = useMemo(() => {
     return (
@@ -270,12 +276,12 @@ export function ReportsPage() {
       <PageHeader
         eyebrow="Governance & Reporting"
         title="Reports & Exports"
-        description="Generate server-rendered ReportLab PDF dossiers and formula-safe UTF-8 CSV exports strictly from available backend data."
+        description="Preview operational summaries and export formatted PDF dossiers or UTF-8 CSV spreadsheets from workspace records."
         breadcrumbs={[{ label: 'Reports' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={catalogState.status === 'ready' ? 'success' : 'neutral'} showDot>
-              {catalogState.status === 'ready' ? 'Report Engine Ready' : 'Checking Catalog...'}
+              {catalogState.status === 'ready' ? 'Available' : 'Loading...'}
             </Badge>
             <Button
               size="sm"
@@ -321,8 +327,7 @@ export function ReportsPage() {
               <div>
                 <CardTitle>Available Report Types (Select One)</CardTitle>
                 <CardDescription>
-                  Only reports backed by genuine datasets, trained ML, live weather, or saved CV
-                  files are enabled. Unsupported reports are explicitly marked Unavailable.
+                  Select an available operational report to preview metrics or export to PDF and CSV.
                 </CardDescription>
               </div>
               <Badge variant="info">
@@ -362,10 +367,12 @@ export function ReportsPage() {
                           {rep.available ? 'Available' : 'Unavailable'}
                         </Badge>
                       </div>
-                      <p className="text-xs leading-relaxed text-charcoal/80">{rep.description}</p>
+                      <p className="text-xs leading-relaxed text-charcoal/80">
+                        {formatReportCatalogDescription(rep.report_type, rep.description)}
+                      </p>
                     </div>
-                    <p className="mt-3 border-t border-border-neutral pt-2 font-mono text-[10px] text-charcoal/70">
-                      {rep.data_source}
+                    <p className="mt-3 border-t border-border-neutral pt-2 text-[11px] font-medium text-charcoal/70">
+                      {formatReportDataSource(rep.data_source)}
                     </p>
                   </button>
                 )
@@ -390,10 +397,7 @@ export function ReportsPage() {
                 <ErrorState
                   compact
                   title="Report Currently Unavailable"
-                  message={
-                    selectedCatalogItem.unavailable_reason ??
-                    'Required backend tables do not exist yet.'
-                  }
+                  message={formatReportUnavailableReason(selectedCatalogItem.unavailable_reason)}
                 />
               )}
 
@@ -464,8 +468,7 @@ export function ReportsPage() {
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-neutral pt-4">
                 <span className="inline-flex items-center gap-1.5 text-xs text-charcoal/75">
                   <Info className="h-3.5 w-3.5 text-editorial-blue" aria-hidden="true" />
-                  Date-range calendar filtering is omitted where backend task records lack date
-                  timestamps.
+                  Select project, contractor, or stage filters to customize your report export.
                 </span>
 
                 <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-2.5">
@@ -533,7 +536,9 @@ export function ReportsPage() {
                 </CardDescription>
               </div>
               {previewState.data && (
-                <Badge variant="info">{previewState.data.generated_at}</Badge>
+                <Badge variant="info">
+                  Generated {formatIstDateTime(previewState.data.generated_at, true)}
+                </Badge>
               )}
             </CardHeader>
 
@@ -564,7 +569,9 @@ export function ReportsPage() {
                       <h3 className="text-base font-semibold text-editorial-blue">
                         {previewState.data.title}
                       </h3>
-                      <Badge variant="neutral">{previewState.data.data_source}</Badge>
+                      <Badge variant="neutral">
+                        {formatReportDataSource(previewState.data.data_source)}
+                      </Badge>
                     </div>
                     <p className="text-xs leading-relaxed text-charcoal">
                       {previewState.data.executive_summary}

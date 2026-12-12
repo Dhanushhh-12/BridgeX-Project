@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, Calendar, CloudRain, Clock, MapPin } from 'lucide-react'
+import { ArrowLeft, Calendar, CloudRain, Clock, History, MapPin } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 import { PageHeader } from '../components/layout'
+import { ProgressTimelineChart, ProjectProgressEntryPanel } from '../components/progress'
 import {
   Badge,
   Button,
@@ -16,17 +17,21 @@ import {
   Table,
   type TableColumn,
 } from '../components/ui'
+import { usePlatformSync } from '../context/usePlatformSync'
 import {
   getBackendProjectDetail,
+  getProjectProgressHistory,
   getWeather,
   postPredict,
   toUserErrorMessage,
 } from '../services/apiClient'
+import { formatIstDate, formatIstDateTime } from '../utils/dateTime'
 import type {
   BackendTaskRecord,
   ManagedProjectRecord,
   PredictionRequestPayload,
   PredictionResponse,
+  ProgressHistoryRecord,
   WeatherResponse,
 } from '../types/api'
 
@@ -35,15 +40,18 @@ function resolveProjectCode(rawId: string | undefined): string {
 }
 
 export function ProjectDetailsPage() {
+  const { syncVersion, reportWeatherLiveStatus } = usePlatformSync()
   const { projectId } = useParams<{ projectId: string }>()
   const resolvedCode = resolveProjectCode(projectId)
+  const [reloadNonce, setReloadNonce] = useState(0)
 
   const [detailState, setDetailState] = useState<{
     status: 'loading' | 'ready' | 'error'
     project: ManagedProjectRecord | null
     tasks: BackendTaskRecord[]
+    history: ProgressHistoryRecord[]
     error: string | null
-  }>({ status: 'loading', project: null, tasks: [], error: null })
+  }>({ status: 'loading', project: null, tasks: [], history: [], error: null })
 
   const [weatherState, setWeatherState] = useState<{
     status: 'loading' | 'ready' | 'error'
@@ -60,14 +68,21 @@ export function ProjectDetailsPage() {
   useEffect(() => {
     if (!resolvedCode) return
     const controller = new AbortController()
+    const force = reloadNonce > 0 || syncVersion > 0
 
-    getBackendProjectDetail(resolvedCode, { signal: controller.signal })
-      .then((res) => {
+    Promise.all([
+      getBackendProjectDetail(resolvedCode, { signal: controller.signal, forceRefresh: force }),
+      getProjectProgressHistory(resolvedCode, 100, { signal: controller.signal, forceRefresh: force }).catch(
+        () => ({ history: [] as ProgressHistoryRecord[] }),
+      ),
+    ])
+      .then(([res, histRes]) => {
         if (!controller.signal.aborted) {
           setDetailState({
             status: 'ready',
             project: res.project,
             tasks: res.tasks,
+            history: histRes.history ?? [],
             error: null,
           })
         }
@@ -78,6 +93,7 @@ export function ProjectDetailsPage() {
             status: 'error',
             project: null,
             tasks: [],
+            history: [],
             error: toUserErrorMessage(err, 'Unable to fetch project details right now.'),
           })
         }
@@ -86,7 +102,7 @@ export function ProjectDetailsPage() {
     return () => {
       controller.abort()
     }
-  }, [resolvedCode])
+  }, [reloadNonce, resolvedCode, syncVersion])
 
   const activeCoords = useMemo(() => {
     const lat = detailState.project?.latitude ?? null
@@ -126,7 +142,10 @@ export function ProjectDetailsPage() {
       { signal: controller.signal },
     )
       .then((data) => {
-        if (!controller.signal.aborted) setWeatherState({ status: 'ready', data, error: null })
+        if (!controller.signal.aborted) {
+          setWeatherState({ status: 'ready', data, error: null })
+          reportWeatherLiveStatus(true)
+        }
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
@@ -135,12 +154,13 @@ export function ProjectDetailsPage() {
             data: null,
             error: toUserErrorMessage(err, 'Weather information could not be retrieved.'),
           })
+          reportWeatherLiveStatus(false)
         }
       })
     return () => {
       controller.abort()
     }
-  }, [activeLat, activeLon])
+  }, [activeLat, activeLon, reportWeatherLiveStatus, syncVersion])
 
   const benchmarkKey = benchmarkPayload ? JSON.stringify(benchmarkPayload) : null
 
@@ -228,6 +248,63 @@ export function ProjectDetailsPage() {
     [],
   )
 
+  const historyColumns: TableColumn<ProgressHistoryRecord>[] = useMemo(
+    () => [
+      {
+        key: 'update_date',
+        header: 'Update Date',
+        render: (r) => (
+          <div>
+            <span className="font-mono text-xs font-semibold text-editorial-blue">
+              {formatIstDate(r.update_date || r.recorded_at)}
+            </span>
+            <span className="block font-mono text-[10px] text-charcoal/65">
+              Saved {formatIstDateTime(r.recorded_at, true)}
+            </span>
+          </div>
+        ),
+      },
+      {
+        key: 'entity',
+        header: 'Target',
+        render: (r) => (
+          <div className="text-xs">
+            <Badge variant={r.entity_type === 'project' ? 'info' : 'neutral'}>
+              {r.entity_type === 'project' ? 'Project Rollup' : r.entity_code}
+            </Badge>
+          </div>
+        ),
+      },
+      {
+        key: 'progress',
+        header: 'Snapshot Progress',
+        render: (r) => (
+          <span className="font-mono text-xs font-semibold text-editorial-blue bx-tabular">
+            {r.actual_progress_pct}% (Plan {r.planned_progress_pct}%)
+          </span>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        render: (r) => <Badge variant="neutral">{r.status}</Badge>,
+      },
+      {
+        key: 'notes',
+        header: 'Recorded Change & Actor',
+        render: (r) => (
+          <div className="text-xs text-charcoal/85">
+            <span>{r.notes || 'Progress snapshot'}</span>
+            <span className="ml-1.5 font-mono text-[10px] text-charcoal/65">
+              by @{r.recorded_by_username}
+            </span>
+          </div>
+        ),
+      },
+    ],
+    [],
+  )
+
   if (detailState.status === 'loading') {
     return (
       <div className="space-y-6">
@@ -286,7 +363,7 @@ export function ProjectDetailsPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={projectRecord.is_demo_reference ? 'warning' : 'info'} showDot>
-              {projectRecord.is_demo_reference ? 'DEMO DATA · Seeded Ref' : 'DATABASE DATA'}
+              {projectRecord.is_demo_reference ? 'Sample Project' : 'Active Project'}
             </Badge>
             <Link to="/projects">
               <Button variant="outline" size="sm" leftIcon={<ArrowLeft className="h-3.5 w-3.5" />}>
@@ -318,10 +395,13 @@ export function ProjectDetailsPage() {
             {projectRecord.start_date || '—'} &rarr; {projectRecord.expected_completion || '—'}
           </p>
           <p className="mt-1 text-[11px] text-charcoal/75">{projectRecord.corridor}</p>
+          <p className="mt-1 font-mono text-[10px] text-charcoal/65">
+            Created {formatIstDateTime(projectRecord.created_at ?? projectRecord.updated_at)}
+          </p>
         </Card>
 
         <Card padding="sm">
-          <p className="bx-label">Database Progress</p>
+          <p className="bx-label">Construction Progress</p>
           <p className="mt-1.5 text-xl font-semibold text-editorial-blue bx-tabular">
             {projectRecord.actual_progress_pct}%{' '}
             <span className="text-xs font-normal text-charcoal/75">
@@ -352,6 +432,9 @@ export function ProjectDetailsPage() {
               {projectRecord.status === 'At Risk' ? 'Attention Required' : projectRecord.status}
             </Badge>
           </div>
+          <p className="mt-2 font-mono text-[10px] text-charcoal/65">
+            Updated {formatIstDateTime(projectRecord.updated_at, true)}
+          </p>
         </Card>
       </div>
 
@@ -375,10 +458,10 @@ export function ProjectDetailsPage() {
               showDot
             >
               {weatherState.status === 'ready'
-                ? 'LIVE API DATA'
+                ? 'Available'
                 : weatherState.status === 'error'
-                  ? 'SERVICE UNAVAILABLE'
-                  : 'Weather API'}
+                  ? 'Offline'
+                  : 'Checking...'}
             </Badge>
           </CardHeader>
           <CardContent>
@@ -443,10 +526,10 @@ export function ProjectDetailsPage() {
               showDot
             >
               {mlState.status === 'ready'
-                ? 'LIVE API DATA'
+                ? 'Available'
                 : mlState.status === 'error'
-                  ? 'SERVICE UNAVAILABLE'
-                  : 'ML API'}
+                  ? 'Offline'
+                  : 'Checking...'}
             </Badge>
           </CardHeader>
           <CardContent>
@@ -457,7 +540,7 @@ export function ProjectDetailsPage() {
               />
             )}
             {mlState.status === 'loading' && (
-              <LoadingIndicator label="Running XGBoost task prediction..." />
+              <LoadingIndicator label="Calculating task duration forecast..." />
             )}
             {mlState.status === 'error' && (
               <ErrorState
@@ -482,13 +565,21 @@ export function ProjectDetailsPage() {
                     <Clock className="h-4 w-4 text-coral" aria-hidden="true" />
                     {mlState.data.predicted_value.toFixed(1)} {mlState.data.units}
                   </p>
-                  <p className="text-[11px] text-charcoal/75">Predicted actual_duration</p>
+                  <p className="text-[11px] text-charcoal/75">Predicted Task Duration</p>
                 </div>
               </div>
             )}
           </CardContent>
         </Card>
       </div>
+
+      {/* Record Dated Progress & Add Task */}
+      <ProjectProgressEntryPanel
+        projects={[projectRecord]}
+        selectedProjectCode={projectRecord.project_code}
+        lockProjectSelection
+        onSaved={() => setReloadNonce((n) => n + 1)}
+      />
 
       {/* Saved Workspace Tasks Breakdown */}
       <Card>
@@ -500,7 +591,7 @@ export function ProjectDetailsPage() {
               <code>{projectRecord.project_code}</code>.
             </CardDescription>
           </div>
-          <Badge variant="info">DATABASE DATA</Badge>
+          <Badge variant="info">Saved Tasks</Badge>
         </CardHeader>
         <CardContent>
           <Table
@@ -510,6 +601,39 @@ export function ProjectDetailsPage() {
             rowKey={(r) => r.task_code}
             emptyTitle="No construction tasks linked yet"
             emptyDescription="Create or assign construction tasks under this project from the Construction Progress workspace."
+          />
+        </CardContent>
+      </Card>
+
+      {/* Multi-Date Progress Trajectory Chart */}
+      <ProgressTimelineChart
+        historyEntries={detailState.history}
+        selectedProjectLabel={projectRecord.project_code}
+      />
+
+      {/* Preserved Immutable Progress History */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <History className="h-4 w-4 text-editorial-blue" aria-hidden="true" />
+            <div>
+              <CardTitle>Preserved Progress History ({detailState.history.length})</CardTitle>
+              <CardDescription>
+                Chronological history of project and task progress snapshots (previous entries are
+                preserved on every update).
+              </CardDescription>
+            </div>
+          </div>
+          <Badge variant="info">Historical Audit Trail</Badge>
+        </CardHeader>
+        <CardContent>
+          <Table
+            caption="Preserved chronological project progress snapshots"
+            columns={historyColumns}
+            data={detailState.history}
+            rowKey={(r) => String(r.id)}
+            emptyTitle="No progress snapshots recorded yet"
+            emptyDescription="Progress updates to this project or its linked tasks will appear here chronologically."
           />
         </CardContent>
       </Card>

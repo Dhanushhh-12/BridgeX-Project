@@ -104,9 +104,9 @@ export const DelayPredictionSummary = memo(function DelayPredictionSummary({
     <Card padding="none" className="flex h-full flex-col overflow-hidden">
       <CardHeader className="px-[24px] py-4">
         <div>
-          <CardTitle>ML Schedule Health</CardTitle>
+          <CardTitle>Schedule Duration Forecast</CardTitle>
           <CardDescription>
-            Live XGBoost task duration estimates vs. planned baselines.
+            Estimated task durations compared against planned schedule baselines.
           </CardDescription>
         </div>
         <Badge
@@ -114,20 +114,20 @@ export const DelayPredictionSummary = memo(function DelayPredictionSummary({
           showDot
         >
           {status === 'ready'
-            ? 'LIVE API DATA'
+            ? 'Available'
             : status === 'error'
-              ? 'SERVICE UNAVAILABLE'
-              : 'ML API'}
+              ? 'Offline'
+              : 'Checking...'}
         </Badge>
       </CardHeader>
 
       <CardContent className="flex-1 space-y-5 p-[24px]">
-        {status === 'loading' && <LoadingIndicator label="Running live XGBoost predictions..." />}
+        {status === 'loading' && <LoadingIndicator label="Calculating duration forecasts..." />}
 
         {status === 'error' && (
           <ErrorState
             compact
-            title="ML prediction service unavailable"
+            title="Prediction Service Offline"
             message={errorMessage ?? 'Prediction service is temporarily unavailable. Please retry.'}
             action={
               <Button

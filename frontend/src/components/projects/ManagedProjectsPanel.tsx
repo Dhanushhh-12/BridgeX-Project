@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { CheckCircle2, FolderPlus, Lock, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { useAuth } from '../../context/useAuth'
+import { usePlatformSync } from '../../context/usePlatformSync'
+import { formatIstDateTime } from '../../utils/dateTime'
 import {
   deleteProjectRecord,
   getBackendProjects,
@@ -29,6 +31,7 @@ export interface ManagedProjectsPanelProps {
 
 export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanelProps = {}) {
   const { user } = useAuth()
+  const { syncVersion, syncNow } = usePlatformSync()
   const [projects, setProjects] = useState<ManagedProjectRecord[]>([])
   const [scopedToAssigned, setScopedToAssigned] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -44,7 +47,7 @@ export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanel
 
   useEffect(() => {
     const controller = new AbortController()
-    getBackendProjects({ signal: controller.signal, forceRefresh: refreshNonce > 0 })
+    getBackendProjects({ signal: controller.signal, forceRefresh: refreshNonce > 0 || syncVersion > 0 })
       .then((res) => {
         if (!controller.signal.aborted) {
           setProjects(res.projects)
@@ -62,12 +65,15 @@ export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanel
     return () => {
       controller.abort()
     }
-  }, [refreshNonce])
+  }, [refreshNonce, syncVersion])
 
-  function reloadProjects() {
+  function reloadProjects(triggerGlobal = false) {
     setLoading(true)
     setRefreshNonce((n) => n + 1)
     onProjectsChanged?.()
+    if (triggerGlobal) {
+      void syncNow({ probeWeather: false, bumpDataVersion: true })
+    }
   }
 
   const canCreate = Boolean(user?.permissions.can_create_projects)
@@ -95,7 +101,7 @@ export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanel
       setNewCode('')
       setNewName('')
       setNewLocation('')
-      reloadProjects()
+      reloadProjects(true)
     } catch (err) {
       setErrorMsg(
         toUserErrorMessage(err, 'Unable to create project record. Please check inputs.'),
@@ -117,7 +123,7 @@ export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanel
       setFeedbackMsg(
         `Updated '${res.project.project_code}' actual progress to ${res.project.actual_progress_pct}%.`,
       )
-      reloadProjects()
+      reloadProjects(true)
     } catch (err) {
       setErrorMsg(
         toUserErrorMessage(err, 'You do not have permission to update this project.'),
@@ -131,7 +137,7 @@ export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanel
     try {
       await deleteProjectRecord(projectCode)
       setFeedbackMsg(`Deleted project '${projectCode}'.`)
-      reloadProjects()
+      reloadProjects(true)
     } catch (err) {
       setErrorMsg(
         toUserErrorMessage(err, 'You do not have permission to delete this project.'),
@@ -160,7 +166,7 @@ export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanel
             size="sm"
             variant="outline"
             leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            onClick={reloadProjects}
+            onClick={() => reloadProjects(false)}
           >
             Refresh
           </Button>
@@ -287,6 +293,9 @@ export function ManagedProjectsPanel({ onProjectsChanged }: ManagedProjectsPanel
                   <span className="bx-tabular text-charcoal">
                     Planned: <strong>{proj.planned_progress_pct}%</strong> · Actual:{' '}
                     <strong>{proj.actual_progress_pct}%</strong>
+                    <span className="block font-mono text-[10px] text-charcoal/65">
+                      Updated: {formatIstDateTime(proj.updated_at)}
+                    </span>
                   </span>
 
                   {(canEdit || canDelete) && (

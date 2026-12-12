@@ -64,8 +64,8 @@ export function ConstructionStagesBoard({
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="info">DATABASE DATA</Badge>
-          <Badge variant="neutral">SYNTHETIC CSV BASELINES</Badge>
+          <Badge variant="info">Saved Records</Badge>
+          <Badge variant="neutral">Stage Baselines</Badge>
         </div>
       </CardHeader>
 
@@ -136,7 +136,7 @@ export function ConstructionStagesBoard({
                     />
                   </div>
                   <p className="font-mono text-[10px] text-charcoal/70">
-                    CSV ({csvCount} rows): {csvPlan}d plan &rarr; {csvAct}d actual
+                    Baseline ({csvCount.toLocaleString()} tasks): {csvPlan}d plan &rarr; {csvAct}d actual
                   </p>
                 </div>
               </button>

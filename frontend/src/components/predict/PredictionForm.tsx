@@ -5,7 +5,11 @@ import {
   PREDICTION_PRESETS,
   TASK_TYPES,
 } from '../../data/mlModelMetadata'
-import type { PredictionRequestPayload } from '../../types/api'
+import type {
+  ExplainPredictionPayload,
+  ManagedProjectRecord,
+  PredictionRequestPayload,
+} from '../../types/api'
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Select } from '../ui'
 import {
   validatePredictionForm,
@@ -15,25 +19,36 @@ import {
 
 export interface PredictionFormProps {
   isSubmitting: boolean
-  onSubmitPayload: (payload: PredictionRequestPayload) => void
+  projects?: ManagedProjectRecord[]
+  externalSeed?: ExplainPredictionPayload | null
+  onSubmitPayload: (payload: ExplainPredictionPayload) => void
 }
 
-const DEFAULT_FORM: PredictionFormState = {
-  task_type: PREDICTION_PRESETS[0].payload.task_type,
-  contractor: PREDICTION_PRESETS[0].payload.contractor,
-  planned_duration: String(PREDICTION_PRESETS[0].payload.planned_duration),
-  crew_size: String(PREDICTION_PRESETS[0].payload.crew_size),
-  material_cost: String(PREDICTION_PRESETS[0].payload.material_cost),
-  weather_risk: String(PREDICTION_PRESETS[0].payload.weather_risk),
-  complexity_level: String(PREDICTION_PRESETS[0].payload.complexity_level),
+function buildFormState(seed: ExplainPredictionPayload | null): PredictionFormState {
+  const src = seed ?? PREDICTION_PRESETS[0].payload
+  return {
+    task_type: src.task_type,
+    contractor: src.contractor,
+    planned_duration: String(src.planned_duration),
+    crew_size: String(src.crew_size),
+    material_cost: String(src.material_cost),
+    weather_risk: String(src.weather_risk),
+    complexity_level: String(src.complexity_level),
+  }
 }
 
-export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionFormProps) {
-  const [form, setForm] = useState<PredictionFormState>(DEFAULT_FORM)
+export function PredictionForm({
+  isSubmitting,
+  projects = [],
+  externalSeed = null,
+  onSubmitPayload,
+}: PredictionFormProps) {
+  const [form, setForm] = useState<PredictionFormState>(() => buildFormState(externalSeed))
+  const [taskName, setTaskName] = useState(externalSeed?.task_name ?? '')
+  const [projectCode, setProjectCode] = useState(externalSeed?.project_code ?? '')
+  const [taskCode, setTaskCode] = useState(externalSeed?.task_code ?? '')
+  const [includeAiBrief, setIncludeAiBrief] = useState(externalSeed?.include_ai_brief ?? false)
   const [errors, setErrors] = useState<PredictionFormErrors>({})
-
-  const taskCode = TASK_TYPES.indexOf(form.task_type as (typeof TASK_TYPES)[number])
-  const contractorCode = CONTRACTORS.indexOf(form.contractor as (typeof CONTRACTORS)[number])
 
   function applyPreset(presetPayload: PredictionRequestPayload) {
     setForm({
@@ -45,6 +60,8 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
       weather_risk: String(presetPayload.weather_risk),
       complexity_level: String(presetPayload.complexity_level),
     })
+    setTaskName('')
+    setTaskCode('')
     setErrors({})
   }
 
@@ -56,18 +73,33 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
       return
     }
     setErrors({})
-    onSubmitPayload(check.payload)
+    onSubmitPayload({
+      ...check.payload,
+      task_name: taskName.trim() || undefined,
+      project_code: projectCode || undefined,
+      task_code: taskCode || undefined,
+      include_weather: true,
+      include_ai_brief: includeAiBrief,
+    })
   }
 
-  const taskOptions = TASK_TYPES.map((t, idx) => ({
+  const taskOptions = TASK_TYPES.map((t) => ({
     value: t,
-    label: `${t} (code ${idx})`,
+    label: t,
   }))
 
-  const contractorOptions = CONTRACTORS.map((c, idx) => ({
+  const contractorOptions = CONTRACTORS.map((c) => ({
     value: c,
-    label: `${c} (code ${idx})`,
+    label: c,
   }))
+
+  const projectOptions = [
+    { value: '', label: 'None (Scenario Only)' },
+    ...projects.map((p) => ({
+      value: p.project_code,
+      label: `${p.project_code} — ${p.name}`,
+    })),
+  ]
 
   const weatherOptions = [
     { value: '1', label: '1 — Clear / Low Risk' },
@@ -81,9 +113,9 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Task Duration Prediction Inputs</CardTitle>
+          <CardTitle>Task Delay &amp; Impact Simulator</CardTitle>
           <CardDescription>
-            Validated against the platform prediction schema and feature categories.
+            Estimate duration and analyze causes, downstream impacts, and preventive actions.
           </CardDescription>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -104,12 +136,31 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
       <CardContent>
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label="Task Name (Optional)"
+              maxLength={140}
+              placeholder="e.g., Viaduct Pier Pouring"
+              value={taskName}
+              onChange={(e) => setTaskName(e.target.value)}
+            />
+
+            <Select
+              label="Link Project Context (Optional)"
+              options={projectOptions}
+              value={projectCode}
+              helperText="Links live site rainfall and task dependencies"
+              onChange={(e) => {
+                setProjectCode(e.target.value)
+                setTaskCode('')
+              }}
+            />
+
             <Select
               label="Construction Task Type"
               options={taskOptions}
               value={form.task_type}
               error={errors.task_type}
-              helperText={`Encoded automatically as task_type_code = ${taskCode >= 0 ? taskCode : '?'}`}
+              helperText="Construction stage category"
               required
               onChange={(e) => setForm((prev) => ({ ...prev, task_type: e.target.value }))}
             />
@@ -119,7 +170,7 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
               options={contractorOptions}
               value={form.contractor}
               error={errors.contractor}
-              helperText={`Encoded automatically as contractor_code = ${contractorCode >= 0 ? contractorCode : '?'}`}
+              helperText="Assigned construction contractor"
               required
               onChange={(e) => setForm((prev) => ({ ...prev, contractor: e.target.value }))}
             />
@@ -168,7 +219,7 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
               options={weatherOptions}
               value={form.weather_risk}
               error={errors.weather_risk}
-              helperText="Model scale from 1 (low) to 5 (severe)"
+              helperText="Exposure scale from 1 (low) to 5 (severe)"
               required
               onChange={(e) => setForm((prev) => ({ ...prev, weather_risk: e.target.value }))}
             />
@@ -187,13 +238,20 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
             />
 
             <div className="flex flex-col justify-center rounded-sm border border-border-neutral bg-ivory/60 px-3.5 py-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="bx-label">Exact Feature Order</span>
-                <Badge variant="neutral">7 Inputs</Badge>
+              <div className="flex items-center justify-between gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-editorial-blue">
+                  <input
+                    type="checkbox"
+                    checked={includeAiBrief}
+                    onChange={(e) => setIncludeAiBrief(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-editorial-blue"
+                  />
+                  Include AI Mitigation Briefing
+                </label>
+                <Badge variant="neutral">Optional</Badge>
               </div>
-              <p className="mt-1 font-mono text-[11px] text-charcoal/80">
-                task_type_code ({taskCode}), contractor_code ({contractorCode}), planned_duration,
-                crew_size, material_cost, weather_risk, complexity_level
+              <p className="mt-1 text-[11px] text-charcoal/75">
+                Adds a concise local AI summary alongside deterministic recommendations.
               </p>
             </div>
           </div>
@@ -214,7 +272,7 @@ export function PredictionForm({ isSubmitting, onSubmitPayload }: PredictionForm
               isLoading={isSubmitting}
               leftIcon={<Play className="h-4 w-4" />}
             >
-              Predict Actual Duration
+              Analyze Delay &amp; Actions
             </Button>
           </div>
         </form>

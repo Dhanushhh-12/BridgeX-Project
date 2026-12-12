@@ -96,13 +96,14 @@ export const ProjectPortfolioCharts = memo(function ProjectPortfolioCharts({
   return (
     <div className="grid gap-6 lg:grid-cols-12">
       {/* Donut 1: Project Distribution */}
+
       <Card className="lg:col-span-4 flex flex-col">
         <CardHeader>
           <div>
             <CardTitle>Project Status Breakdown</CardTitle>
             <CardDescription>Active vs. Completed vs. Attention Required.</CardDescription>
           </div>
-          <Badge variant="info">DATABASE DATA</Badge>
+          <Badge variant="info">Saved Records</Badge>
         </CardHeader>
         <CardContent className="flex-1">
           {projectDonutData.length === 0 ? (
@@ -147,7 +148,7 @@ export const ProjectPortfolioCharts = memo(function ProjectPortfolioCharts({
             <CardTitle>Construction Task Distribution</CardTitle>
             <CardDescription>Completed, In Progress, Pending &amp; Delayed tasks.</CardDescription>
           </div>
-          <Badge variant="info">DATABASE DATA</Badge>
+          <Badge variant="info">Saved Records</Badge>
         </CardHeader>
         <CardContent className="flex-1">
           {taskDonutData.length === 0 ? (
@@ -192,7 +193,7 @@ export const ProjectPortfolioCharts = memo(function ProjectPortfolioCharts({
             <CardTitle>Project Progress Comparison</CardTitle>
             <CardDescription>Planned vs. Actual completion (%) by project.</CardDescription>
           </div>
-          <Badge variant="info">DATABASE DATA</Badge>
+          <Badge variant="info">Saved Records</Badge>
         </CardHeader>
         <CardContent className="flex-1">
           {projectComparisonData.length === 0 ? (

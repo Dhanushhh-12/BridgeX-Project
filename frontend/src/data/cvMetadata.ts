@@ -4,6 +4,7 @@
  */
 
 export const CV_MAX_UPLOAD_BYTES = 10 * 1024 * 1024 // 10 MB (matches MAX_UPLOAD_BYTES in api.py)
+export const CV_MIN_IMAGE_DIMENSION = 16 // Minimum readable width & height in pixels
 export const CV_ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png'] as const
 export const SAFE_PROJECT_ID_REGEX = /^[A-Za-z0-9 _.-]+$/
 
@@ -18,12 +19,30 @@ export const SEGFORMER_MODEL_INFO = {
 export interface ImageValidationResult {
   valid: boolean
   detectedFormat?: 'JPEG' | 'PNG'
+  dimensions?: { width: number; height: number }
   error?: string
 }
 
+function readBrowserImageDimensions(file: File): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      const dims = { width: img.naturalWidth, height: img.naturalHeight }
+      URL.revokeObjectURL(objectUrl)
+      resolve(dims)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl)
+      reject(new Error('Unreadable image pixels'))
+    }
+    img.src = objectUrl
+  })
+}
+
 /**
- * Validate upload size, MIME type, and actual binary magic bytes (not file extension alone).
- * Rejects renamed executables, text files, SVG/GIF/WebP, empty files, and >10 MB payloads.
+ * Validate upload size, binary magic header, readability, and minimum dimensions.
+ * Rejects empty files, >10 MB payloads, non-JPEG/PNG headers, corrupted data, and <16px images.
  */
 export async function validateUploadImageFile(file: File): Promise<ImageValidationResult> {
   if (file.size === 0) {
@@ -57,13 +76,28 @@ export async function validateUploadImageFile(file: File): Promise<ImageValidati
   if (!isJpeg && !isPng) {
     return {
       valid: false,
-      error: 'Invalid image header. Only genuine JPEG (.jpg/.jpeg) and PNG (.png) files are accepted.',
+      error: 'Unsupported image format. Only genuine JPG, JPEG, and PNG files are accepted.',
     }
   }
 
-  return {
-    valid: true,
-    detectedFormat: isJpeg ? 'JPEG' : 'PNG',
+  try {
+    const dims = await readBrowserImageDimensions(file)
+    if (dims.width < CV_MIN_IMAGE_DIMENSION || dims.height < CV_MIN_IMAGE_DIMENSION) {
+      return {
+        valid: false,
+        error: `Image dimensions (${dims.width}×${dims.height} px) are too small. Minimum size is ${CV_MIN_IMAGE_DIMENSION}×${CV_MIN_IMAGE_DIMENSION} pixels.`,
+      }
+    }
+    return {
+      valid: true,
+      detectedFormat: isJpeg ? 'JPEG' : 'PNG',
+      dimensions: dims,
+    }
+  } catch {
+    return {
+      valid: false,
+      error: 'Image appears corrupted or unreadable. Please select a valid JPG, JPEG, or PNG photograph.',
+    }
   }
 }
 

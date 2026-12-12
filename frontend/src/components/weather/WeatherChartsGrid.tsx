@@ -55,7 +55,7 @@ export const WeatherChartsGrid = memo(function WeatherChartsGrid({
           <div>
             <CardTitle>Daily Rainfall Forecast &amp; Threshold Comparison</CardTitle>
             <CardDescription>
-              Live Open-Meteo <code>precipitation_sum</code> for {siteLabel} (threshold line at{' '}
+              Daily precipitation totals for {siteLabel} (alert threshold at{' '}
               {weather?.rain_threshold_mm ?? 5} mm).
             </CardDescription>
           </div>
@@ -64,21 +64,21 @@ export const WeatherChartsGrid = memo(function WeatherChartsGrid({
             showDot
           >
             {status === 'ready'
-              ? 'LIVE API DATA'
+              ? 'Available'
               : status === 'error'
-                ? 'SERVICE UNAVAILABLE'
-                : 'Weather API'}
+                ? 'Offline'
+                : 'Checking...'}
           </Badge>
         </CardHeader>
 
         <CardContent className="flex-1">
           {status === 'loading' && (
-            <LoadingIndicator label="Fetching live rainfall forecast from Open-Meteo..." />
+            <LoadingIndicator label="Fetching live rainfall forecast..." />
           )}
 
           {status === 'error' && (
             <ErrorState
-              title="Live Rainfall Forecast Unavailable"
+              title="Rainfall Forecast Unavailable"
               message={
                 errorMessage ??
                 'Unable to reach the live weather forecast service right now. Please try again.'

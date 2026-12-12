@@ -3,10 +3,12 @@ backend/api/routes/reports.py - Step 14.14: Report catalog, live preview,
 ReportLab PDF download, and sanitized UTF-8 CSV export routes.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
+from backend.api.deps import get_optional_current_user
+from backend.db.database import get_server_time_payload
 from backend.services.platform_db_service import record_generated_report
 from backend.services.report_service import (
     REPORT_CATALOG,
@@ -54,6 +56,7 @@ class ReportGenerationRequest(BaseModel):
 def get_reports_catalog():
     """Return available and unavailable report definitions plus supported filters."""
     return {
+        "server_time": get_server_time_payload(),
         "reports": REPORT_CATALOG,
         "projects": list(get_project_references().values()),
         "task_types": TASK_TYPES,
@@ -79,7 +82,10 @@ def _generate_or_raise(request: ReportGenerationRequest) -> dict:
 
 
 @router.post("/preview")
-def preview_report(request: ReportGenerationRequest):
+def preview_report(
+    request: ReportGenerationRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     """Generate a live structured report preview for the Reports dashboard."""
     payload = _generate_or_raise(request)
     record_generated_report(
@@ -87,6 +93,7 @@ def preview_report(request: ReportGenerationRequest):
         export_format="preview",
         project_id=request.project_id,
         row_count=len(payload.get("rows", [])),
+        generated_by=current_user["id"] if current_user else None,
     )
     return {
         "status": "success",
@@ -95,7 +102,10 @@ def preview_report(request: ReportGenerationRequest):
 
 
 @router.post("/export/pdf")
-def export_report_pdf(request: ReportGenerationRequest):
+def export_report_pdf(
+    request: ReportGenerationRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     """Generate and stream a styled ReportLab PDF file for download."""
     payload = _generate_or_raise(request)
     pdf_bytes = render_report_pdf(payload)
@@ -104,6 +114,7 @@ def export_report_pdf(request: ReportGenerationRequest):
         export_format="pdf",
         project_id=request.project_id,
         row_count=len(payload.get("rows", [])),
+        generated_by=current_user["id"] if current_user else None,
     )
     filename = sanitize_export_filename(request.report_type, request.project_id, "pdf")
     return Response(
@@ -114,7 +125,10 @@ def export_report_pdf(request: ReportGenerationRequest):
 
 
 @router.post("/export/csv")
-def export_report_csv(request: ReportGenerationRequest):
+def export_report_csv(
+    request: ReportGenerationRequest,
+    current_user: dict | None = Depends(get_optional_current_user),
+):
     """Generate and stream a formula-safe UTF-8 CSV file for download."""
     payload = _generate_or_raise(request)
     csv_bytes = render_report_csv(payload)
@@ -123,6 +137,7 @@ def export_report_csv(request: ReportGenerationRequest):
         export_format="csv",
         project_id=request.project_id,
         row_count=len(payload.get("rows", [])),
+        generated_by=current_user["id"] if current_user else None,
     )
     filename = sanitize_export_filename(request.report_type, request.project_id, "csv")
     return Response(

@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react'
-import { AlertTriangle, GitCompare, Info, Lock } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
+import { AlertTriangle, GitCompare, Info, Lock, RefreshCw } from 'lucide-react'
 import { useObjectUrl } from '../../hooks/useObjectUrl'
 import { ApiClientError, postAnalyzeProgress, toUserErrorMessage } from '../../services/apiClient'
+import { usePlatformSync } from '../../context/usePlatformSync'
+import { formatIstTime } from '../../utils/dateTime'
 import type { AnalyzeProgressResponse, ClassShiftRow } from '../../types/api'
 import {
   Badge,
@@ -34,10 +36,12 @@ export function ProgressComparisonPanel({
   selectedProjectLabel,
   onComparisonComplete,
 }: ProgressComparisonPanelProps) {
+  const { synchronizedNowMs, reportCvModelLoaded } = usePlatformSync()
   const [prevFile, setPrevFile] = useState<File | null>(null)
   const [currFile, setCurrFile] = useState<File | null>(null)
   const [taskDescription, setTaskDescription] = useState('')
   const [uploadPct, setUploadPct] = useState(0)
+  const isSubmittingRef = useRef(false)
 
   const prevPreviewUrl = useObjectUrl(prevFile)
   const currPreviewUrl = useObjectUrl(currFile)
@@ -49,10 +53,9 @@ export function ProgressComparisonPanel({
     errorCode: number | null
   }>({ status: 'idle', data: null, error: null, errorCode: null })
 
-  async function handleCompare(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!prevFile || !currFile) return
-
+  async function runComparison() {
+    if (!prevFile || !currFile || isSubmittingRef.current) return
+    isSubmittingRef.current = true
     setUploadPct(0)
     setState({ status: 'loading', data: null, error: null, errorCode: null })
 
@@ -67,17 +70,14 @@ export function ProgressComparisonPanel({
         (pct) => setUploadPct(pct),
       )
       setState({ status: 'ready', data: response, error: null, errorCode: null })
+      reportCvModelLoaded(true)
 
       const obs = response.ai_visual_observations
       onComparisonComplete({
         kind: 'comparison',
         resultId: response.result_id,
         summary: `Diff ${obs.image_difference_score_pct}% · Semantic shift ${obs.semantic_region_change_pct}%`,
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        }),
+        timestamp: formatIstTime(synchronizedNowMs, true),
         projectLabel: response.project_id ?? 'General',
       })
     } catch (err) {
@@ -88,7 +88,14 @@ export function ProgressComparisonPanel({
         error: toUserErrorMessage(err, 'Failed to run two-photo comparison.'),
         errorCode: code,
       })
+    } finally {
+      isSubmittingRef.current = false
     }
+  }
+
+  function handleCompare(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void runComparison()
   }
 
   const shiftColumns: TableColumn<ClassShiftRow>[] = [
@@ -167,7 +174,7 @@ export function ProgressComparisonPanel({
                   <span>
                     {uploadPct < 100
                       ? `Uploading paired photos (${uploadPct}%)...`
-                      : 'Running dual-photo pixel comparison + CPU SegFormer segmentation...'}
+                      : 'Running dual-photo visual and semantic comparison...'}
                   </span>
                   <span className="font-mono">{uploadPct}%</span>
                 </div>
@@ -204,6 +211,19 @@ export function ProgressComparisonPanel({
               : 'Image Comparison Failed'
           }
           message={state.error ?? 'Unable to compare the two uploaded photographs.'}
+          action={
+            prevFile && currFile ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => void runComparison()}
+              >
+                Retry Comparison
+              </Button>
+            ) : undefined
+          }
         />
       )}
 
@@ -269,12 +289,12 @@ export function ProgressComparisonPanel({
                 </div>
 
                 <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-4 backdrop-blur-sm">
-                  <p className="bx-label">2. SegFormer Region Shifts</p>
+                  <p className="bx-label">2. Visual Region Shifts</p>
                   <p className="mt-1 text-xl font-semibold text-editorial-blue bx-tabular">
                     {state.data.ai_visual_observations.semantic_region_change_pct.toFixed(2)}% Shift
                   </p>
                   <p className="mt-1 text-xs text-charcoal/80">
-                    {state.data.ai_visual_observations.detected_classes_count} ADE20K classes
+                    {state.data.ai_visual_observations.detected_classes_count} scene categories
                     detected across both photos
                   </p>
                 </div>
@@ -295,20 +315,20 @@ export function ProgressComparisonPanel({
 
               {/* Top Visible Class Shifts Table */}
               <Table
-                caption="Top visible ADE20K class shifts between earlier and current site photos"
+                caption="Top visible scene class shifts between earlier and current site photos"
                 columns={shiftColumns}
                 data={state.data.ai_visual_observations.top_visible_class_shifts}
                 rowKey={(row) => String(row.class_id)}
               />
 
-              {/* Server Difference Visualization Note (Security: No Path Exposure) */}
+              {/* Generated Report Reference */}
               <div className="flex items-start gap-2.5 rounded-sm border border-border-neutral bg-sand/45 p-3 text-xs text-charcoal">
                 <Lock className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
                 <p>
-                  <strong className="text-editorial-blue">Generated Report Reference:</strong>{' '}
-                  CSV and HTML comparison reports are saved securely under inspection ID{' '}
-                  <code>{state.data.result_id}</code>. Summary difference metrics and surface class
-                  shifts are shown directly in the panels above.
+                  <strong className="text-editorial-blue">Saved Inspection Record:</strong>{' '}
+                  Comparison metrics are archived under inspection reference{' '}
+                  <code>{state.data.result_id}</code>. Difference metrics and surface class shifts
+                  are shown in the panels above.
                 </p>
               </div>
 

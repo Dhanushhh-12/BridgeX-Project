@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Info, RefreshCw, Trash2 } from 'lucide-react'
 import {
   Bar,
@@ -22,6 +22,8 @@ import {
   ModelPerformanceAndShap,
   PredictionForm,
   PredictionResultCard,
+  WorkspaceTaskDelaysPanel,
+  riskBadgeVariant,
 } from '../components/predict'
 import {
   Badge,
@@ -35,45 +37,58 @@ import {
   Table,
   type TableColumn,
 } from '../components/ui'
-import { MODEL_EVALUATION } from '../data/mlModelMetadata'
 import {
   ApiClientError,
-  getHealth,
+  getBackendProjects,
   getPlatformAnalytics,
-  postPredict,
+  getWorkspaceDelayInsights,
+  postExplainPrediction,
   toUserErrorMessage,
 } from '../services/apiClient'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstDateTime, formatIstTime } from '../utils/dateTime'
 import type {
-  HealthResponse,
+  ExplainPredictionPayload,
+  ExplainPredictionResponse,
+  ManagedProjectRecord,
   PlatformAnalyticsResponse,
-  PredictionRequestPayload,
-  PredictionResponse,
+  WorkspaceDelayInsightsResponse,
 } from '../types/api'
 
 interface SessionPredictionRun {
   id: string
   runLabel: string
   timestamp: string
-  input: PredictionRequestPayload
-  result: PredictionResponse
+  input: ExplainPredictionPayload
+  result: ExplainPredictionResponse
   varianceDays: number
 }
 
 export function DelayPredictionPage() {
-  const [healthNonce, setHealthNonce] = useState(0)
+  const { services, isSyncing, syncVersion, lastSyncedAt, synchronizedNowMs, syncNow } =
+    usePlatformSync()
+  const simulatorRef = useRef<HTMLDivElement | null>(null)
   const [analyticsNonce, setAnalyticsNonce] = useState(0)
-  const [apiHealth, setApiHealth] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: HealthResponse | null
-  }>({ status: 'loading', data: null })
+  const [insightsNonce, setInsightsNonce] = useState(0)
+  const [insightsProjectCode, setInsightsProjectCode] = useState('all')
+  const [projects, setProjects] = useState<ManagedProjectRecord[]>([])
+  const [simulatorSeed, setSimulatorSeed] = useState<ExplainPredictionPayload | null>(null)
+  const [simulatorSeedKey, setSimulatorSeedKey] = useState(0)
+
   const [recentDbRuns, setRecentDbRuns] = useState<
     PlatformAnalyticsResponse['recent_predictions']
   >([])
 
+  const [insightsState, setInsightsState] = useState<{
+    status: 'loading' | 'ready' | 'error'
+    data: WorkspaceDelayInsightsResponse | null
+    error: string | null
+  }>({ status: 'loading', data: null, error: null })
+
   const [predictionState, setPredictionState] = useState<{
     status: 'idle' | 'loading' | 'ready' | 'error'
-    input: PredictionRequestPayload | null
-    result: PredictionResponse | null
+    input: ExplainPredictionPayload | null
+    result: ExplainPredictionResponse | null
     errorMessage: string | null
     errorStatusCode: number | null
   }>({
@@ -88,24 +103,24 @@ export function DelayPredictionPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getHealth({ signal: controller.signal, forceRefresh: healthNonce > 0 })
-      .then((data) => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'ready', data })
+    getBackendProjects({ signal: controller.signal, forceRefresh: syncVersion > 0 })
+      .then((res) => {
+        if (!controller.signal.aborted) setProjects(res.projects)
       })
       .catch(() => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'error', data: null })
+        if (!controller.signal.aborted) setProjects([])
       })
 
     return () => {
       controller.abort()
     }
-  }, [healthNonce])
+  }, [syncVersion])
 
   useEffect(() => {
     const controller = new AbortController()
     getPlatformAnalytics({
       signal: controller.signal,
-      forceRefresh: healthNonce > 0 || analyticsNonce > 0,
+      forceRefresh: syncVersion > 0 || analyticsNonce > 0,
     })
       .then((res) => {
         if (!controller.signal.aborted) setRecentDbRuns(res.recent_predictions)
@@ -117,9 +132,40 @@ export function DelayPredictionPage() {
     return () => {
       controller.abort()
     }
-  }, [healthNonce, analyticsNonce])
+  }, [analyticsNonce, syncVersion])
 
-  async function runPrediction(payload: PredictionRequestPayload) {
+  useEffect(() => {
+    const controller = new AbortController()
+    getWorkspaceDelayInsights(
+      { projectCode: insightsProjectCode, includeWeather: true },
+      {
+        signal: controller.signal,
+        forceRefresh: syncVersion > 0 || insightsNonce > 0,
+      },
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setInsightsState({ status: 'ready', data, error: null })
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return
+        setInsightsState({
+          status: 'error',
+          data: null,
+          error: toUserErrorMessage(
+            err,
+            'Unable to evaluate workspace task delays right now. Please try again.',
+          ),
+        })
+      })
+
+    return () => {
+      controller.abort()
+    }
+  }, [insightsNonce, insightsProjectCode, syncVersion])
+
+  async function runPrediction(payload: ExplainPredictionPayload) {
     setPredictionState({
       status: 'loading',
       input: payload,
@@ -129,8 +175,8 @@ export function DelayPredictionPage() {
     })
 
     try {
-      const response = await postPredict(payload)
-      const varianceDays = Number((response.predicted_value - payload.planned_duration).toFixed(1))
+      const response = await postExplainPrediction(payload)
+      const varianceDays = response.expected_delay_days
 
       setPredictionState({
         status: 'ready',
@@ -145,11 +191,7 @@ export function DelayPredictionPage() {
         const entry: SessionPredictionRun = {
           id: `run-${Date.now()}-${nextIndex}`,
           runLabel: `Run #${nextIndex}`,
-          timestamp: new Date().toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          }),
+          timestamp: formatIstTime(response.server_time?.iso_8601 ?? synchronizedNowMs, true),
           input: payload,
           result: response,
           varianceDays,
@@ -161,7 +203,7 @@ export function DelayPredictionPage() {
       const statusCode = err instanceof ApiClientError ? err.status : null
       const message = toUserErrorMessage(
         err,
-        'Unable to generate prediction right now. Please try again.',
+        'Unable to generate delay analysis right now. Please try again.',
       )
       setPredictionState({
         status: 'error',
@@ -180,8 +222,16 @@ export function DelayPredictionPage() {
   }
 
   function handleCheckBackend() {
-    setApiHealth((prev) => ({ ...prev, status: 'loading' }))
-    setHealthNonce((n) => n + 1)
+    void syncNow({ probeWeather: true, bumpDataVersion: true })
+    setInsightsState((prev) => ({ ...prev, status: 'loading', error: null }))
+    setInsightsNonce((n) => n + 1)
+  }
+
+  function handleLoadTaskIntoSimulator(payload: ExplainPredictionPayload) {
+    setSimulatorSeed({ ...payload })
+    setSimulatorSeedKey((k) => k + 1)
+    simulatorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    void runPrediction(payload)
   }
 
   const comparisonChartData = useMemo(
@@ -189,7 +239,7 @@ export function DelayPredictionPage() {
       [...sessionRuns].reverse().map((run) => ({
         name: `${run.runLabel} (${run.input.task_type.split(' ')[0]})`,
         Planned: run.input.planned_duration,
-        Predicted: run.result.predicted_value,
+        Predicted: run.result.predicted_actual_duration,
       })),
     [sessionRuns],
   )
@@ -210,8 +260,10 @@ export function DelayPredictionPage() {
         header: 'Task & Contractor',
         render: (row) => (
           <div className="text-xs">
-            <p className="font-semibold text-editorial-blue">{row.input.task_type}</p>
-            <p className="text-charcoal/75">{row.input.contractor}</p>
+            <p className="font-semibold text-editorial-blue">{row.result.task_name}</p>
+            <p className="text-charcoal/75">
+              {row.input.task_type} · {row.input.contractor}
+            </p>
           </div>
         ),
       },
@@ -223,21 +275,33 @@ export function DelayPredictionPage() {
       },
       {
         key: 'predicted',
-        header: 'Predicted Actual',
+        header: 'Predicted',
         align: 'right',
         render: (row) => (
           <span className="font-mono text-xs font-semibold text-editorial-blue">
-            {row.result.predicted_value.toFixed(1)}d
+            {row.result.predicted_actual_duration.toFixed(1)}d
           </span>
         ),
       },
       {
         key: 'variance',
-        header: 'Overrun Indicator',
+        header: 'Delay & Risk',
         render: (row) => (
-          <Badge variant={row.varianceDays > 0 ? 'warning' : 'success'}>
-            {row.varianceDays > 0 ? `+${row.varianceDays}d over plan` : `${row.varianceDays}d`}
-          </Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge variant={riskBadgeVariant(row.result.delay_risk_level)} showDot>
+              {row.result.delay_risk_level}
+            </Badge>
+            <Badge variant={row.varianceDays > 0 ? 'warning' : 'success'}>
+              {row.varianceDays > 0 ? `+${row.varianceDays}d` : `${row.varianceDays}d`}
+            </Badge>
+          </div>
+        ),
+      },
+      {
+        key: 'reason',
+        header: 'Primary Driver',
+        render: (row) => (
+          <span className="text-xs text-charcoal/85">{row.result.main_reason.title}</span>
         ),
       },
       {
@@ -258,34 +322,33 @@ export function DelayPredictionPage() {
         breadcrumbs={[{ label: 'Delay Prediction' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {apiHealth.status === 'ready' && apiHealth.data ? (
-              <Badge
-                variant={
-                  apiHealth.data.status === 'healthy' && apiHealth.data.ml_model !== 'unavailable'
-                    ? 'info'
-                    : 'critical'
-                }
-                showDot
-              >
-                {apiHealth.data.ml_model === 'unavailable'
-                  ? 'SERVICE UNAVAILABLE (ML)'
-                  : `LIVE API DATA · API ${apiHealth.data.version}`}
-              </Badge>
-            ) : apiHealth.status === 'error' ? (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            ) : (
-              <Badge variant="neutral">Checking API...</Badge>
+            {lastSyncedAt && (
+              <span className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-2.5 py-1 text-[11px] text-charcoal">
+                Synced: {formatIstTime(lastSyncedAt, true)}
+              </span>
             )}
+            <Badge
+              variant={
+                services.mlModel === 'Online'
+                  ? 'info'
+                  : services.mlModel === 'Connecting'
+                    ? 'neutral'
+                    : services.mlModel === 'Model Not Loaded'
+                      ? 'warning'
+                      : 'critical'
+              }
+              showDot
+            >
+              ML Engine: {services.mlModel}
+            </Badge>
             <Button
               size="sm"
               variant="outline"
-              isLoading={apiHealth.status === 'loading'}
+              isLoading={isSyncing}
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={handleCheckBackend}
             >
-              Check Backend
+              Sync Now
             </Button>
           </div>
         }
@@ -296,33 +359,46 @@ export function DelayPredictionPage() {
         <div className="flex items-start gap-2.5 text-xs text-charcoal">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p className="leading-relaxed">
-            <strong className="text-editorial-blue">Model Scope Clarification:</strong>{' '}
-            The duration model estimates total{' '}
-            <code>{MODEL_EVALUATION.targetVariable}</code> in <strong>days</strong> across 7 task
-            features. It does not output delay probability percentages or calendar completion
-            dates. Positive differences above planned duration indicate potential schedule overrun.
+            <strong className="text-editorial-blue">Explainable Delay Intelligence:</strong>{' '}
+            Predicts expected task duration in <strong>days</strong>, highlights evidence-backed
+            causes (weather, upstream dependencies, complexity, crew capacity), traces downstream
+            task consequences, and recommends targeted preventive actions.
           </p>
         </div>
       </Card>
 
-      {/* Main Form + Live Prediction Result */}
-      <div className="grid gap-6 xl:grid-cols-12">
-        <div className="xl:col-span-7">
-          <PredictionForm
-            isSubmitting={predictionState.status === 'loading'}
-            onSubmitPayload={(payload) => void runPrediction(payload)}
-          />
-        </div>
-        <div className="xl:col-span-5">
-          <PredictionResultCard
-            status={predictionState.status}
-            input={predictionState.input}
-            result={predictionState.result}
-            errorMessage={predictionState.errorMessage}
-            errorStatusCode={predictionState.errorStatusCode}
-            onRetry={handleRetryLast}
-          />
-        </div>
+      {/* Portfolio Task-Wise Delay Intelligence */}
+      <WorkspaceTaskDelaysPanel
+        status={insightsState.status}
+        data={insightsState.data}
+        errorMessage={insightsState.error}
+        projects={projects}
+        selectedProjectCode={insightsProjectCode}
+        onProjectChange={(code) => setInsightsProjectCode(code)}
+        onRefresh={() => {
+          setInsightsState((prev) => ({ ...prev, status: 'loading', error: null }))
+          setInsightsNonce((n) => n + 1)
+        }}
+        onLoadTaskIntoSimulator={handleLoadTaskIntoSimulator}
+      />
+
+      {/* Interactive Scenario Simulator + Complete Explanation */}
+      <div ref={simulatorRef} className="space-y-6">
+        <PredictionForm
+          key={simulatorSeedKey}
+          isSubmitting={predictionState.status === 'loading'}
+          projects={projects}
+          externalSeed={simulatorSeed}
+          onSubmitPayload={(payload) => void runPrediction(payload)}
+        />
+        <PredictionResultCard
+          status={predictionState.status}
+          input={predictionState.input}
+          result={predictionState.result}
+          errorMessage={predictionState.errorMessage}
+          errorStatusCode={predictionState.errorStatusCode}
+          onRetry={handleRetryLast}
+        />
       </div>
 
       {/* Live Session Task-Level Comparison (In-Browser Only) */}
@@ -336,7 +412,7 @@ export function DelayPredictionPage() {
             </CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            <Badge variant="info">LIVE API DATA</Badge>
+            <Badge variant="info">Live Session</Badge>
             {sessionRuns.length > 0 && (
               <Button
                 size="sm"
@@ -419,7 +495,7 @@ export function DelayPredictionPage() {
               </CardDescription>
             </div>
             <Badge variant="info" showDot>
-              DATABASE DATA
+              Saved Records
             </Badge>
           </CardHeader>
           <CardContent>
@@ -439,7 +515,7 @@ export function DelayPredictionPage() {
                     {run.contractor} · Planned {run.planned_duration}d
                   </p>
                   <p className="mt-1 font-mono text-[10px] text-charcoal/65">
-                    {new Date(run.created_at).toLocaleString()}
+                    Saved {formatIstDateTime(run.created_at, true)}
                   </p>
                 </div>
               ))}

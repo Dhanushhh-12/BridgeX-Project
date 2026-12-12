@@ -113,7 +113,7 @@ export const WeatherAndCvAnalyticsSection = memo(function WeatherAndCvAnalyticsS
             <div>
               <CardTitle>Live Rainfall Trend Analytics</CardTitle>
               <CardDescription>
-                Open-Meteo daily rainfall trend for {siteLabel}.
+                Daily rainfall forecast trend for {siteLabel}.
               </CardDescription>
             </div>
             <Badge
@@ -127,10 +127,10 @@ export const WeatherAndCvAnalyticsSection = memo(function WeatherAndCvAnalyticsS
               showDot
             >
               {weatherStatus === 'ready'
-                ? 'LIVE API DATA'
+                ? 'Available'
                 : weatherStatus === 'error'
-                  ? 'SERVICE UNAVAILABLE'
-                  : 'Weather API'}
+                  ? 'Offline'
+                  : 'Checking...'}
             </Badge>
           </CardHeader>
 
@@ -141,8 +141,8 @@ export const WeatherAndCvAnalyticsSection = memo(function WeatherAndCvAnalyticsS
 
             {weatherStatus === 'error' && (
               <ErrorState
-                title="Live Weather Analytics Unavailable"
-                message={weatherError ?? 'Open-Meteo weather could not be loaded.'}
+                title="Weather Analytics Unavailable"
+                message={weatherError ?? 'Weather information could not be retrieved right now.'}
                 action={
                   <Button
                     size="sm"
@@ -254,7 +254,7 @@ export const WeatherAndCvAnalyticsSection = memo(function WeatherAndCvAnalyticsS
               </CardDescription>
             </div>
           </div>
-          <Badge variant="info">SAVED CV CSV ({SAVED_CV_REPORTS.length})</Badge>
+          <Badge variant="info">Archived Inspections ({SAVED_CV_REPORTS.length})</Badge>
         </CardHeader>
         <CardContent>
           <Table

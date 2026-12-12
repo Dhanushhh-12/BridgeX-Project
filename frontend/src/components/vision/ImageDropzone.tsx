@@ -25,6 +25,7 @@ export function ImageDropzone({
   const [isDragging, setIsDragging] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
   const [detectedFormat, setDetectedFormat] = useState<'JPEG' | 'PNG' | null>(null)
+  const [detectedDims, setDetectedDims] = useState<{ width: number; height: number } | null>(null)
   const previewUrl = useObjectUrl(file)
 
   async function processSelectedFile(candidate: File | null) {
@@ -33,12 +34,14 @@ export function ImageDropzone({
     if (!check.valid) {
       setValidationError(check.error ?? 'Invalid image file.')
       setDetectedFormat(null)
+      setDetectedDims(null)
       onFileChange(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
     setValidationError(null)
     setDetectedFormat(check.detectedFormat ?? null)
+    setDetectedDims(check.dimensions ?? null)
     onFileChange(candidate)
   }
 
@@ -53,6 +56,7 @@ export function ImageDropzone({
   function handleClear() {
     setValidationError(null)
     setDetectedFormat(null)
+    setDetectedDims(null)
     onFileChange(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
@@ -133,6 +137,11 @@ export function ImageDropzone({
                 <Badge variant="neutral">
                   {(file.size / 1024).toFixed(1)} KB
                 </Badge>
+                {detectedDims && (
+                  <Badge variant="neutral">
+                    {detectedDims.width}×{detectedDims.height} px
+                  </Badge>
+                )}
               </div>
               <div className="flex flex-wrap gap-2 pt-1">
                 <Button

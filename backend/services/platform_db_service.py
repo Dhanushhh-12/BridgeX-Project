@@ -9,7 +9,7 @@ import os
 import sqlite3
 from typing import Any
 
-from backend.db.database import get_db_connection, utc_now_iso
+from backend.db.database import get_db_connection, get_server_time_payload, utc_now_iso
 from config import DATASET_PATH
 
 
@@ -223,8 +223,71 @@ def serialize_task(row: sqlite3.Row) -> dict[str, Any]:
         "complexity_level": int(row["complexity_level"]),
         "reporting_period": row["reporting_period"],
         "is_demo_reference": bool(row["is_demo_reference"]),
+        "created_at": row["created_at"] if "created_at" in row.keys() else row["updated_at"],
         "updated_at": row["updated_at"],
     }
+
+
+def is_project_accessible(proj_row: sqlite3.Row, current_user: dict[str, Any]) -> bool:
+    """Enforce consistent project-level RBAC and user ownership scoping."""
+    role = str(current_user.get("role", "viewer")).lower()
+    if role == "administrator":
+        return True
+
+    proj_code = str(proj_row["project_code"]).upper()
+    assigned = {str(c).strip().upper() for c in current_user.get("assigned_projects", []) if str(c).strip()}
+    if role == "project_manager":
+        return proj_code in assigned
+
+    keys = set(proj_row.keys())
+    is_demo = bool(proj_row["is_demo_reference"]) if "is_demo_reference" in keys else False
+    owner_id = proj_row["owner_user_id"] if "owner_user_id" in keys else None
+    user_id = current_user.get("id")
+    is_owner = owner_id is not None and user_id is not None and int(owner_id) == int(user_id)
+    return is_demo or is_owner or (proj_code in assigned)
+
+
+def record_progress_snapshot(
+    conn: sqlite3.Connection,
+    *,
+    entity_type: str,
+    entity_code: str,
+    project_code: str,
+    planned_progress_pct: float,
+    actual_progress_pct: float,
+    actual_duration_days: float | None,
+    status: str,
+    notes: str = "",
+    actor_user: dict[str, Any] | None = None,
+    recorded_at: str | None = None,
+    update_date: str | None = None,
+) -> None:
+    """Append an immutable progress snapshot without overwriting historical records."""
+    resolved_recorded_at = recorded_at or utc_now_iso()
+    resolved_update_date = (update_date or "").strip() or get_server_time_payload()["server_date"]
+    conn.execute(
+        """
+        INSERT INTO progress_history (
+            entity_type, entity_code, project_code,
+            planned_progress_pct, actual_progress_pct, actual_duration_days,
+            status, notes, recorded_by, recorded_by_username, recorded_at, update_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """,
+        (
+            entity_type,
+            entity_code.strip().upper(),
+            project_code.strip().upper(),
+            float(planned_progress_pct),
+            float(actual_progress_pct),
+            float(actual_duration_days) if actual_duration_days is not None else None,
+            status,
+            notes[:400],
+            actor_user["id"] if actor_user else None,
+            actor_user["username"] if actor_user else "system",
+            resolved_recorded_at,
+            resolved_update_date,
+        ),
+    )
 
 
 def _compute_csv_aggregates() -> dict[str, Any]:
@@ -338,6 +401,9 @@ def recalculate_project_progress_in_db(
     conn: sqlite3.Connection,
     project_code: str,
     actor_user_id: int | None = None,
+    actor_user: dict[str, Any] | None = None,
+    notes: str = "Recalculated from linked task progress update",
+    update_date: str | None = None,
 ) -> None:
     """Keep parent project planned/actual progress synced with its persisted tasks."""
     proj_row = conn.execute(
@@ -354,6 +420,7 @@ def recalculate_project_progress_in_db(
         return
 
     rollup = compute_project_task_rollup(proj_row, task_rows)
+    now = utc_now_iso()
     conn.execute(
         """
         UPDATE projects
@@ -363,57 +430,114 @@ def recalculate_project_progress_in_db(
         (
             rollup["calculated_planned_pct"],
             rollup["calculated_actual_pct"],
-            actor_user_id,
-            utc_now_iso(),
+            actor_user["id"] if actor_user else actor_user_id,
+            now,
             proj_row["id"],
         ),
+    )
+    record_progress_snapshot(
+        conn,
+        entity_type="project",
+        entity_code=proj_row["project_code"],
+        project_code=proj_row["project_code"],
+        planned_progress_pct=rollup["calculated_planned_pct"],
+        actual_progress_pct=rollup["calculated_actual_pct"],
+        actual_duration_days=None,
+        status=proj_row["status"],
+        notes=notes,
+        actor_user=actor_user,
+        recorded_at=now,
+        update_date=update_date,
     )
 
 
 def get_platform_analytics_summary(current_user: dict[str, Any]) -> dict[str, Any]:
     """Combine live SQLite counts, rollups, activity events, and CSV aggregates."""
     role = current_user["role"]
+    user_id = current_user.get("id")
     assigned = {c.upper() for c in current_user.get("assigned_projects", [])}
 
     with get_db_connection() as conn:
-        proj_rows = conn.execute("SELECT * FROM projects ORDER BY id ASC;").fetchall()
-        if role == "project_manager":
-            proj_rows = [r for r in proj_rows if r["project_code"].upper() in assigned]
+        all_proj_rows = conn.execute("SELECT * FROM projects ORDER BY id ASC;").fetchall()
+        proj_rows = [r for r in all_proj_rows if is_project_accessible(r, current_user)]
 
         project_codes = [r["project_code"] for r in proj_rows]
         proj_code_set = {c.upper() for c in project_codes}
 
-        task_rows = conn.execute("SELECT * FROM construction_tasks ORDER BY id ASC;").fetchall()
-        if role == "project_manager":
-            task_rows = [r for r in task_rows if r["project_code"].upper() in assigned]
+        all_task_rows = conn.execute("SELECT * FROM construction_tasks ORDER BY id ASC;").fetchall()
+        task_rows = [r for r in all_task_rows if r["project_code"].upper() in proj_code_set]
 
-        pred_rows = conn.execute(
-            "SELECT id, project_code, task_type, contractor, planned_duration, predicted_duration_days, created_at "
-            "FROM ml_predictions ORDER BY id DESC LIMIT 12;"
+        all_pred_rows = conn.execute(
+            "SELECT id, project_code, requested_by, task_type, contractor, planned_duration, predicted_duration_days, created_at "
+            "FROM ml_predictions ORDER BY id DESC LIMIT 100;"
         ).fetchall()
-        weather_rows = conn.execute(
+        all_weather_rows = conn.execute(
             "SELECT id, project_code, latitude, longitude, forecast_days, rainy_days_count, total_rainfall_mm, record_kind, source, fetched_at "
-            "FROM weather_observations ORDER BY id DESC LIMIT 12;"
+            "FROM weather_observations ORDER BY id DESC LIMIT 50;"
         ).fetchall()
-        report_rows = conn.execute(
-            "SELECT id, report_type, export_format, project_id, row_count, created_at "
-            "FROM generated_reports ORDER BY id DESC LIMIT 12;"
+        all_report_rows = conn.execute(
+            "SELECT id, report_type, export_format, project_id, row_count, generated_by, created_at "
+            "FROM generated_reports ORDER BY id DESC LIMIT 100;"
         ).fetchall()
-
-        pred_count = conn.execute("SELECT COUNT(*) AS cnt FROM ml_predictions;").fetchone()["cnt"]
-        weather_count = conn.execute("SELECT COUNT(*) AS cnt FROM weather_observations;").fetchone()["cnt"]
-        cv_count = conn.execute("SELECT COUNT(*) AS cnt FROM cv_analyses;").fetchone()["cnt"]
-        report_count = conn.execute("SELECT COUNT(*) AS cnt FROM generated_reports;").fetchone()["cnt"]
-
-        recent_cv = conn.execute(
-            "SELECT result_id, analysis_kind, project_code, image_diff_score_pct, semantic_change_pct, verification_status, created_at "
-            "FROM cv_analyses ORDER BY id DESC LIMIT 12;"
+        all_cv_rows = conn.execute(
+            "SELECT result_id, analysis_kind, project_code, created_by, image_diff_score_pct, semantic_change_pct, verification_status, created_at "
+            "FROM cv_analyses ORDER BY id DESC LIMIT 100;"
+        ).fetchall()
+        all_audit_rows = conn.execute(
+            "SELECT id, actor_user_id, actor_username, actor_role, action, entity_type, entity_id, details, created_at "
+            "FROM audit_logs ORDER BY id DESC LIMIT 50;"
         ).fetchall()
 
-        audit_rows = conn.execute(
-            "SELECT id, actor_username, actor_role, action, entity_type, entity_id, details, created_at "
-            "FROM audit_logs ORDER BY id DESC LIMIT 15;"
-        ).fetchall()
+        if role == "administrator":
+            pred_rows = all_pred_rows[:12]
+            weather_rows = all_weather_rows[:12]
+            report_rows = all_report_rows[:12]
+            recent_cv = all_cv_rows[:12]
+            audit_rows = all_audit_rows[:15]
+            pred_count = conn.execute("SELECT COUNT(*) AS cnt FROM ml_predictions;").fetchone()["cnt"]
+            weather_count = conn.execute("SELECT COUNT(*) AS cnt FROM weather_observations;").fetchone()["cnt"]
+            cv_count = conn.execute("SELECT COUNT(*) AS cnt FROM cv_analyses;").fetchone()["cnt"]
+            report_count = conn.execute("SELECT COUNT(*) AS cnt FROM generated_reports;").fetchone()["cnt"]
+        else:
+            def _is_scoped_row(proj_code: str | None, owner_id: int | None) -> bool:
+                if owner_id is not None and user_id is not None and int(owner_id) == int(user_id):
+                    return True
+                if role == "project_manager":
+                    return bool(proj_code and proj_code.upper() in proj_code_set)
+                return owner_id is None and (not proj_code or proj_code.upper() in proj_code_set)
+
+            scoped_preds = [
+                r for r in all_pred_rows
+                if _is_scoped_row(r["project_code"], r["requested_by"])
+            ]
+            scoped_cvs = [
+                r for r in all_cv_rows
+                if _is_scoped_row(r["project_code"], r["created_by"])
+            ]
+            scoped_reports = [
+                r for r in all_report_rows
+                if _is_scoped_row(None if r["project_id"] == "ALL" else r["project_id"], r["generated_by"])
+            ]
+            scoped_weather = [
+                r for r in all_weather_rows
+                if not r["project_code"] or r["project_code"].upper() in proj_code_set
+            ]
+            scoped_audits = [
+                r for r in all_audit_rows
+                if (r["actor_user_id"] is not None and user_id is not None and int(r["actor_user_id"]) == int(user_id))
+                or (r["entity_type"] == "project" and str(r["entity_id"]).upper() in proj_code_set)
+            ]
+
+            pred_rows = scoped_preds[:12]
+            weather_rows = scoped_weather[:12]
+            report_rows = scoped_reports[:12]
+            recent_cv = scoped_cvs[:12]
+            audit_rows = scoped_audits[:15] if role == "project_manager" else []
+
+            pred_count = len(scoped_preds)
+            weather_count = len(scoped_weather)
+            cv_count = len(scoped_cvs)
+            report_count = len(scoped_reports)
 
     tasks_by_project: dict[str, list[sqlite3.Row]] = defaultdict(list)
     for t in task_rows:
@@ -575,6 +699,7 @@ def get_platform_analytics_summary(current_user: dict[str, Any]) -> dict[str, An
     return {
         "status": "success",
         "generated_at": utc_now_iso(),
+        "server_time": get_server_time_payload(),
         "progress_formula": PROGRESS_FORMULA_DOC,
         "role": role,
         "scoped_to_assigned": role == "project_manager",

@@ -42,7 +42,7 @@ def get_rainfall_forecast(
     }
 
     try:
-        response = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=10)
+        response = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=4.5)
         response.raise_for_status()
         data = response.json()
     except requests.exceptions.Timeout as exc:

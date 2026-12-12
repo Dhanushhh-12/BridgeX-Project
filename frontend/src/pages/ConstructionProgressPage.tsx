@@ -15,6 +15,7 @@ import {
   ConstructionStagesBoard,
   ProgressChartsSection,
   ProgressSummaryGrid,
+  ProjectProgressEntryPanel,
   TaskTimelineCard,
 } from '../components/progress'
 import { BackendTasksPanel } from '../components/progress/BackendTasksPanel'
@@ -41,18 +42,20 @@ import { CSV_STAGE_BENCHMARKS } from '../data/demoProgressData'
 import {
   getBackendProjects,
   getBackendTasks,
-  getHealth,
   getPlatformAnalytics,
+  getProjectProgressHistory,
   invalidateApiCache,
   postPredict,
   toUserErrorMessage,
 } from '../services/apiClient'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstDate, formatIstDateTime, formatIstTime } from '../utils/dateTime'
 import type {
   BackendTaskRecord,
-  HealthResponse,
   ManagedProjectRecord,
   PlatformAnalyticsResponse,
   PredictionResponse,
+  ProgressHistoryRecord,
 } from '../types/api'
 
 const PERIOD_OPTIONS = [
@@ -110,6 +113,8 @@ function StatusBadge({ status }: { status: BackendTaskRecord['status'] }) {
 }
 
 export function ConstructionProgressPage() {
+  const { services, coreHealthy, isSyncing, lastSyncedAt, syncVersion, errorMessage: syncError, syncNow } =
+    usePlatformSync()
   const [selectedProjectCode, setSelectedProjectCode] = useState('all')
   const [selectedPeriod, setSelectedPeriod] = useState('all')
   const [selectedStatus, setSelectedStatus] = useState('all')
@@ -120,16 +125,7 @@ export function ConstructionProgressPage() {
   const [sortDir, setSortDir] = useState<SortDirection>('asc')
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const [lastChecked, setLastChecked] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-  )
   const [refreshNonce, setRefreshNonce] = useState(0)
-
-  const [apiHealth, setApiHealth] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: HealthResponse | null
-    error: string | null
-  }>({ status: 'loading', data: null, error: null })
 
   const [dbState, setDbState] = useState<{
     status: 'loading' | 'ready' | 'error'
@@ -141,32 +137,48 @@ export function ConstructionProgressPage() {
 
   // Modal state for live POST /predict check on any task row
   const [inspectTask, setInspectTask] = useState<BackendTaskRecord | null>(null)
+  const [historyEntries, setHistoryEntries] = useState<ProgressHistoryRecord[]>([])
+  const [entryProjectCode, setEntryProjectCode] = useState<string>('')
   const [mlCheck, setMlCheck] = useState<{
     status: 'idle' | 'loading' | 'ready' | 'error'
     data: PredictionResponse | null
     error: string | null
   }>({ status: 'idle', data: null, error: null })
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const force = refreshNonce > 0
+  const activeHistoryProjectCode = useMemo(() => {
+    if (selectedProjectCode !== 'all') return selectedProjectCode
+    if (entryProjectCode && dbState.projects.some((p) => p.project_code === entryProjectCode)) {
+      return entryProjectCode
+    }
+    return dbState.projects[0]?.project_code ?? ''
+  }, [dbState.projects, entryProjectCode, selectedProjectCode])
 
-    getHealth({ signal: controller.signal, forceRefresh: force })
-      .then((data) => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'ready', data, error: null })
-      })
-      .catch((err) => {
+  useEffect(() => {
+    if (!activeHistoryProjectCode) return
+    const controller = new AbortController()
+    const force = refreshNonce > 0 || syncVersion > 0
+    getProjectProgressHistory(activeHistoryProjectCode, 100, {
+      signal: controller.signal,
+      forceRefresh: force,
+    })
+      .then((res) => {
         if (!controller.signal.aborted) {
-          setApiHealth({
-            status: 'error',
-            data: null,
-            error: toUserErrorMessage(
-              err,
-              'Monitoring service is temporarily unavailable.',
-            ),
-          })
+          setHistoryEntries(res.history ?? [])
         }
       })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setHistoryEntries([])
+        }
+      })
+    return () => {
+      controller.abort()
+    }
+  }, [activeHistoryProjectCode, refreshNonce, syncVersion])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const force = refreshNonce > 0 || syncVersion > 0
 
     Promise.all([
       getBackendTasks(200, 0, { signal: controller.signal, forceRefresh: force }),
@@ -202,7 +214,7 @@ export function ConstructionProgressPage() {
     return () => {
       controller.abort()
     }
-  }, [refreshNonce])
+  }, [refreshNonce, syncVersion])
 
   const projectOptions = useMemo(
     () => [
@@ -337,12 +349,9 @@ export function ConstructionProgressPage() {
 
   function handleRefreshBackendData() {
     invalidateApiCache()
-    setApiHealth((prev) => ({ ...prev, status: 'loading', error: null }))
     setDbState((prev) => ({ ...prev, status: 'loading', error: null }))
-    setLastChecked(
-      new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-    )
     setRefreshNonce((n) => n + 1)
+    void syncNow({ probeWeather: false, bumpDataVersion: true })
   }
 
   async function handleInspectMlDuration(task: BackendTaskRecord) {
@@ -387,7 +396,7 @@ export function ConstructionProgressPage() {
               {row.task_code}
             </span>
             {row.is_demo_reference && (
-              <span className="block font-mono text-[10px] text-charcoal/65">Seeded Ref</span>
+              <span className="block font-mono text-[10px] text-charcoal/65">Sample</span>
             )}
           </div>
         ),
@@ -461,11 +470,16 @@ export function ConstructionProgressPage() {
       },
       {
         key: 'contractor',
-        header: 'Responsible Contractor',
+        header: 'Contractor & Updated (IST)',
         sortable: true,
         render: (row) => (
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-charcoal">{row.contractor}</span>
+            <div>
+              <span className="block text-xs text-charcoal">{row.contractor}</span>
+              <span className="block font-mono text-[10px] text-charcoal/65">
+                {formatIstDateTime(row.updated_at)}
+              </span>
+            </div>
             <Button
               size="sm"
               variant="ghost"
@@ -490,63 +504,66 @@ export function ConstructionProgressPage() {
         breadcrumbs={[{ label: 'Construction Progress' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-2.5 py-1.5 text-xs text-charcoal backdrop-blur-xs">
-              Checked: {lastChecked}
-            </span>
-            {apiHealth.status === 'ready' && apiHealth.data ? (
-              <Badge
-                variant={apiHealth.data.status === 'healthy' ? 'success' : 'warning'}
-                showDot
-              >
-                API {apiHealth.data.version}: {apiHealth.data.status}
-              </Badge>
-            ) : apiHealth.status === 'error' ? (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            ) : (
-              <Badge variant="neutral">Checking API...</Badge>
+            {lastSyncedAt && (
+              <span className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-2.5 py-1.5 text-xs text-charcoal backdrop-blur-xs">
+                Synced: {formatIstTime(lastSyncedAt, true)}
+              </span>
             )}
+            <Badge
+              variant={
+                services.backend === 'Offline'
+                  ? 'critical'
+                  : !coreHealthy
+                    ? 'warning'
+                    : services.backend === 'Connecting'
+                      ? 'neutral'
+                      : 'success'
+              }
+              showDot
+            >
+              {services.backend === 'Connecting'
+                ? 'Connecting...'
+                : coreHealthy
+                  ? 'Online'
+                  : services.backend}
+            </Badge>
             <Badge variant={dbState.status === 'error' ? 'critical' : 'info'} showDot>
-              {dbState.status === 'error' ? 'SERVICE UNAVAILABLE' : 'DATABASE DATA'}
+              {dbState.status === 'error' ? 'Unavailable' : 'Saved Records'}
             </Badge>
             <Button
               size="sm"
               variant="outline"
-              isLoading={apiHealth.status === 'loading' || dbState.status === 'loading'}
+              isLoading={isSyncing || dbState.status === 'loading'}
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={handleRefreshBackendData}
             >
-              Refresh DB
+              Sync Progress
             </Button>
           </div>
         }
       />
 
-      {/* Honest Data Grounding Banner */}
+      {/* Workspace Data Notice */}
       <Card variant="sand" padding="sm">
         <div className="flex items-start gap-2.5 text-xs text-charcoal">
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
           <p className="leading-relaxed">
-            <strong className="text-editorial-blue">Data Source Grounding:</strong> Task rows,
-            counts, and weighted progress bars load directly from saved project records (
-            <strong>DATABASE DATA</strong>).
+            <strong className="text-editorial-blue">Schedule Overview:</strong> Task progress,
+            counts, and stage completion bars reflect active project records.
             {summary.seededOnly &&
-              ' Existing seeded tasks carry Seeded Ref markers until new project tasks are created.'}{' '}
-            Click <strong>ML Check</strong> on any task to run live XGBoost duration prediction (
-            <strong>LIVE API DATA</strong>); task calendar dates and historical time-series
-            snapshots remain hidden where not recorded.
+              ' Sample reference tasks remain marked until custom project tasks are created.'}{' '}
+            Click <strong>ML Check</strong> on any task to run a live duration forecast.
           </p>
         </div>
       </Card>
 
-      {(apiHealth.status === 'error' || dbState.status === 'error') && (
+      {(services.backend === 'Offline' || dbState.status === 'error') && (
         <ErrorState
           compact
           title="Task Service Unavailable"
           message={
             dbState.error ??
-            apiHealth.error ??
+            syncError ??
             'Task monitoring and live prediction checks are temporarily unavailable. Please retry.'
           }
           action={
@@ -642,8 +659,98 @@ export function ConstructionProgressPage() {
         }}
       />
 
-      {/* Progress Charts & Honest Historical Empty State */}
-      <ProgressChartsSection tasks={filteredTasks} />
+      {/* Record Dated Project Progress & Add Tasks */}
+      <ProjectProgressEntryPanel
+        projects={dbState.projects}
+        selectedProjectCode={activeHistoryProjectCode}
+        onSelectProjectCode={(code) => {
+          setEntryProjectCode(code)
+          if (selectedProjectCode !== 'all') {
+            setSelectedProjectCode(code)
+          }
+        }}
+        onSaved={() => {
+          handleRefreshBackendData()
+        }}
+      />
+
+      {/* Progress Charts & Multi-Date Chronological Trajectory */}
+      <ProgressChartsSection
+        tasks={filteredTasks}
+        historyEntries={historyEntries}
+        selectedProjectLabel={activeHistoryProjectCode || undefined}
+      />
+
+      {historyEntries.length > 0 && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>
+                Preserved Progress History — {activeHistoryProjectCode} ({historyEntries.length})
+              </CardTitle>
+              <CardDescription>
+                Chronological history of saved project and task milestones. Previous records are preserved on every update.
+              </CardDescription>
+            </div>
+            <Badge variant="info" showDot>
+              Immutable Log
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            <Table
+              caption="Chronological progress history"
+              rowKey={(r) => String(r.id)}
+              data={historyEntries.slice(0, 15)}
+              columns={[
+                {
+                  key: 'update_date',
+                  header: 'Update Date',
+                  render: (r) => (
+                    <span className="font-mono text-xs font-semibold text-editorial-blue">
+                      {formatIstDate(r.update_date || r.recorded_at)}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'entity',
+                  header: 'Scope',
+                  render: (r) => (
+                    <Badge variant={r.entity_type === 'project' ? 'info' : 'neutral'}>
+                      {r.entity_type === 'project' ? 'Project' : r.entity_code}
+                    </Badge>
+                  ),
+                },
+                {
+                  key: 'progress',
+                  header: 'Progress %',
+                  render: (r) => (
+                    <span className="font-mono text-xs font-semibold text-editorial-blue bx-tabular">
+                      {r.actual_progress_pct}% (Plan {r.planned_progress_pct}%)
+                    </span>
+                  ),
+                },
+                {
+                  key: 'status',
+                  header: 'Status',
+                  render: (r) => <Badge variant="neutral">{r.status}</Badge>,
+                },
+                {
+                  key: 'notes',
+                  header: 'Description & User',
+                  render: (r) => (
+                    <span className="text-xs text-charcoal/85">
+                      {r.notes || 'Progress snapshot'}{' '}
+                      <span className="font-mono text-[10px] text-charcoal/65">
+                        (@{r.recorded_by_username})
+                      </span>
+                    </span>
+                  ),
+                },
+              ]}
+            />
+          </CardContent>
+        </Card>
+      )}
 
       {/* Duration Variance View */}
       <TaskTimelineCard
@@ -664,7 +771,7 @@ export function ConstructionProgressPage() {
           </div>
           <div className="flex items-center gap-2">
             <Badge variant={dbState.status === 'error' ? 'critical' : 'info'}>
-              {dbState.status === 'error' ? 'SERVICE UNAVAILABLE' : 'DATABASE DATA'}
+              {dbState.status === 'error' ? 'Offline' : 'Saved Records'}
             </Badge>
             <Select
               aria-label="Tasks per page"
@@ -760,12 +867,12 @@ export function ConstructionProgressPage() {
             </div>
 
             {mlCheck.status === 'loading' && (
-              <LoadingIndicator label="Running live XGBoost prediction..." />
+              <LoadingIndicator label="Calculating task duration forecast..." />
             )}
 
             {mlCheck.status === 'error' && (
               <ErrorState
-                title="Live ML Check Failed"
+                title="Duration Check Unavailable"
                 message={mlCheck.error ?? 'Prediction service unavailable.'}
               />
             )}
@@ -773,15 +880,14 @@ export function ConstructionProgressPage() {
             {mlCheck.status === 'ready' && mlCheck.data && (
               <div className="rounded-[10px] border border-[#4680ff]/45 bg-[var(--bx-glass-card-subtle)] p-4 backdrop-blur-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <p className="bx-label">Live Prediction Result</p>
-                  <Badge variant="info">LIVE API DATA</Badge>
+                  <p className="bx-label">Estimated Task Duration</p>
+                  <Badge variant="info">Available</Badge>
                 </div>
                 <p className="mt-1 text-2xl font-semibold text-editorial-blue bx-tabular">
                   {mlCheck.data.predicted_value.toFixed(1)} {mlCheck.data.units}
                 </p>
                 <p className="mt-1 text-xs text-charcoal/80">
-                  Target: <code>{mlCheck.data.target}</code> (estimated total task duration, not
-                  delay probability or completion percentage).
+                  Estimated total task duration across planned crew, cost, weather, and complexity inputs.
                 </p>
               </div>
             )}

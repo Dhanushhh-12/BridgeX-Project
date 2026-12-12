@@ -21,3 +21,14 @@ ollama_models/
 data/*.db
 data/*.db-*
 data/.jwt_dev_secret
+
+data/images/test/Con.png
+
+__pycache__/
+*.pyc
+
+data/images/uploads/
+
+data/images/segmented/
+
+data/images/reports/

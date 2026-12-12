@@ -4,8 +4,14 @@ export {
 } from './ConstructionStagesBoard'
 export {
   ProgressChartsSection,
+  ProgressTimelineChart,
   type ProgressChartsSectionProps,
+  type ProgressTimelineChartProps,
 } from './ProgressChartsSection'
+export {
+  ProjectProgressEntryPanel,
+  type ProjectProgressEntryPanelProps,
+} from './ProjectProgressEntryPanel'
 export {
   ProgressSummaryGrid,
   type ProgressSummaryGridProps,

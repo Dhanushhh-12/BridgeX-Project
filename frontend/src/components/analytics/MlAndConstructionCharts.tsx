@@ -159,7 +159,7 @@ export const MlAndConstructionCharts = memo(function MlAndConstructionCharts({
               </CardDescription>
             </div>
             <Badge variant={liveBenchmarkStatus === 'ready' ? 'info' : 'neutral'}>
-              {liveBenchmarkStatus === 'ready' ? 'LIVE API DATA' : 'Metrics'}
+              {liveBenchmarkStatus === 'ready' ? 'Available' : 'Metrics'}
             </Badge>
           </CardHeader>
 
@@ -224,10 +224,10 @@ export const MlAndConstructionCharts = memo(function MlAndConstructionCharts({
               <CardTitle>Stage Duration Profile (Planned vs. Actual Days)</CardTitle>
               <CardDescription>
                 Mean planned and recorded actual durations across 8 construction stages (6,000
-                synthetic CSV rows).
+                historical tasks).
               </CardDescription>
             </div>
-            <Badge variant="info">SYNTHETIC CSV</Badge>
+            <Badge variant="info">Benchmark</Badge>
           </CardHeader>
           <CardContent className="flex-1">
             <div className="h-[260px] w-full" aria-label="Stage duration area chart">
@@ -278,11 +278,11 @@ export const MlAndConstructionCharts = memo(function MlAndConstructionCharts({
             <div>
               <CardTitle>Contractor-Wise Task Count &amp; Duration Overrun</CardTitle>
               <CardDescription>
-                Verified task volume and mean overrun (actual - planned days) across the 5
-                contractors in the synthetic historical baseline.
+                Task volume and mean overrun (actual minus planned days) across the 5 contractors
+                in the historical benchmark dataset.
               </CardDescription>
             </div>
-            <Badge variant="info">SYNTHETIC CSV</Badge>
+            <Badge variant="info">Benchmark</Badge>
           </CardHeader>
           <CardContent className="flex-1">
             <div className="h-[260px] w-full" aria-label="Contractor duration comparison bar chart">

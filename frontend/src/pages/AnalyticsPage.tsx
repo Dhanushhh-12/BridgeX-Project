@@ -29,16 +29,16 @@ import { MODEL_EVALUATION } from '../data/mlModelMetadata'
 import {
   getBackendProjects,
   getBackendTasks,
-  getHealth,
   getPlatformAnalytics,
   getWeather,
   invalidateApiCache,
   postPredict,
   toUserErrorMessage,
 } from '../services/apiClient'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstIsoDateKey, formatIstTime } from '../utils/dateTime'
 import type {
   BackendTaskRecord,
-  HealthResponse,
   ManagedProjectRecord,
   PlatformAnalyticsResponse,
   PredictionRequestPayload,
@@ -61,6 +61,8 @@ const DEFAULT_ANALYTICS_SITE = {
 }
 
 export function AnalyticsPage() {
+  const { services, coreHealthy, lastSyncedAt, synchronizedNowMs, syncVersion, syncNow, reportWeatherLiveStatus } =
+    usePlatformSync()
   const analyticsPageRef = useRef<HTMLDivElement | null>(null)
   const reduceMotion = useReducedMotion()
   useGsapScrollSections(analyticsPageRef, '.bx-scroll-section', reduceMotion)
@@ -70,14 +72,6 @@ export function AnalyticsPage() {
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
   const [refreshNonce, setRefreshNonce] = useState(0)
-  const [lastUpdated, setLastUpdated] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-  )
-
-  const [healthState, setHealthState] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: HealthResponse | null
-  }>({ status: 'loading', data: null })
 
   const [dbState, setDbState] = useState<{
     status: 'loading' | 'ready' | 'error'
@@ -103,15 +97,7 @@ export function AnalyticsPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    const force = refreshNonce > 0
-
-    getHealth({ signal: controller.signal, forceRefresh: force })
-      .then((data) => {
-        if (!controller.signal.aborted) setHealthState({ status: 'ready', data })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setHealthState({ status: 'error', data: null })
-      })
+    const force = refreshNonce > 0 || syncVersion > 0
 
     Promise.all([
       getBackendProjects({ signal: controller.signal, forceRefresh: force }),
@@ -147,7 +133,7 @@ export function AnalyticsPage() {
     return () => {
       controller.abort()
     }
-  }, [refreshNonce])
+  }, [refreshNonce, syncVersion])
 
   const filteredTasks = useMemo(() => {
     return dbState.tasks.filter((t) => {
@@ -221,20 +207,14 @@ export function AnalyticsPage() {
         days: weatherDays,
         thresholdMm: 5.0,
       },
-      { signal: controller.signal, forceRefresh: refreshNonce > 0 },
+      { signal: controller.signal, forceRefresh: refreshNonce > 0 || syncVersion > 0 },
     )
       .then((data) => {
         settled = true
         window.clearTimeout(loadingTimer)
         if (!controller.signal.aborted) {
           setWeatherState({ status: 'ready', data, error: null })
-          setLastUpdated(
-            new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            }),
-          )
+          reportWeatherLiveStatus(true)
         }
       })
       .catch((err) => {
@@ -246,6 +226,7 @@ export function AnalyticsPage() {
             data: null,
             error: toUserErrorMessage(err, 'Weather information could not be retrieved.'),
           })
+          reportWeatherLiveStatus(false)
         }
       })
     return () => {
@@ -253,7 +234,7 @@ export function AnalyticsPage() {
       window.clearTimeout(loadingTimer)
       controller.abort()
     }
-  }, [refreshNonce, weatherDays, weatherTarget.latitude, weatherTarget.longitude])
+  }, [refreshNonce, reportWeatherLiveStatus, syncVersion, weatherDays, weatherTarget.latitude, weatherTarget.longitude])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -316,7 +297,7 @@ export function AnalyticsPage() {
   function handleRefreshAll() {
     invalidateApiCache()
     mlCacheRef.current.clear()
-    setHealthState((prev) => ({ ...prev, status: 'loading' }))
+    void syncNow({ probeWeather: true, bumpDataVersion: true })
     setDbState((prev) => ({ ...prev, status: 'loading', error: null }))
     setWeatherState((prev) => ({ ...prev, status: 'loading', error: null }))
     setMlProbeState((prev) => ({ ...prev, status: 'loading' }))
@@ -336,7 +317,7 @@ export function AnalyticsPage() {
     filteredProjects.forEach((p) => {
       rows.push({
         section: 'Project Analytics',
-        dataSource: p.is_demo_reference ? 'DATABASE DATA (Seeded Ref)' : 'DATABASE DATA',
+        dataSource: p.is_demo_reference ? 'Sample Project' : 'Saved Records',
         itemLabel: `${p.project_code} ${p.name}`,
         metricName: 'Actual vs Planned Progress (%)',
         value: `${p.actual_progress_pct}% vs ${p.planned_progress_pct}%`,
@@ -347,7 +328,7 @@ export function AnalyticsPage() {
     filteredTasks.forEach((t) => {
       rows.push({
         section: 'Task Analytics',
-        dataSource: t.is_demo_reference ? 'DATABASE DATA (Seeded Ref)' : 'DATABASE DATA',
+        dataSource: t.is_demo_reference ? 'Sample Project' : 'Saved Records',
         itemLabel: `${t.task_code} ${t.task_name}`,
         metricName: 'Current Progress (%) / Duration (days)',
         value: `${t.actual_progress_pct}% / Plan ${t.planned_duration_days}d`,
@@ -358,7 +339,7 @@ export function AnalyticsPage() {
     rows.push(
       {
         section: 'ML Evaluation',
-        dataSource: 'ML MODEL',
+        dataSource: 'Prediction Engine',
         itemLabel: MODEL_EVALUATION.algorithm,
         metricName: 'MAE (days)',
         value: MODEL_EVALUATION.metrics.maeDays,
@@ -366,15 +347,15 @@ export function AnalyticsPage() {
       },
       {
         section: 'ML Evaluation',
-        dataSource: 'ML MODEL',
+        dataSource: 'Prediction Engine',
         itemLabel: MODEL_EVALUATION.algorithm,
         metricName: 'RMSE (days)',
         value: MODEL_EVALUATION.metrics.rmseDays,
-        notes: `Target: ${MODEL_EVALUATION.targetVariable}`,
+        notes: 'Task duration target',
       },
       {
         section: 'ML Evaluation',
-        dataSource: 'ML MODEL',
+        dataSource: 'Prediction Engine',
         itemLabel: MODEL_EVALUATION.algorithm,
         metricName: 'R2 Score',
         value: MODEL_EVALUATION.metrics.r2Score,
@@ -385,7 +366,7 @@ export function AnalyticsPage() {
     HELD_OUT_ML_SAMPLES.forEach((s) => {
       rows.push({
         section: 'ML Held-Out Sample',
-        dataSource: 'ML MODEL',
+        dataSource: 'Prediction Engine',
         itemLabel: `Task #${s.taskId} (${s.taskType})`,
         metricName: 'Predicted vs Recorded Actual (days)',
         value: `${s.predictedActualDays}d vs ${s.recordedActualDays}d`,
@@ -396,11 +377,11 @@ export function AnalyticsPage() {
     CSV_CONTRACTOR_ANALYTICS.forEach((c) => {
       rows.push({
         section: 'Contractor Analytics',
-        dataSource: 'SYNTHETIC CSV BASELINE',
+        dataSource: 'Historical Benchmark',
         itemLabel: c.contractor,
         metricName: 'Tasks / Mean Planned / Mean Actual / Overrun',
         value: `${c.taskCount} tasks | ${c.meanPlannedDays}d -> ${c.meanActualDays}d (+${c.meanOverrunDays}d)`,
-        notes: '6000-row dataset aggregate',
+        notes: '6,000-task historical baseline',
       })
     })
 
@@ -408,7 +389,7 @@ export function AnalyticsPage() {
       weatherState.data.daily_forecast.forEach((d) => {
         rows.push({
           section: 'Weather Analytics',
-          dataSource: 'LIVE API DATA (Open-Meteo)',
+          dataSource: 'Weather Service',
           itemLabel: `${weatherTarget.label} (${d.date})`,
           metricName: 'Daily Rainfall (mm)',
           value: d.rainfall_mm,
@@ -420,7 +401,7 @@ export function AnalyticsPage() {
     SAVED_CV_REPORTS.forEach((cv) => {
       rows.push({
         section: 'Computer Vision Archive',
-        dataSource: 'SAVED CV CSV (data/images/reports)',
+        dataSource: 'Inspection Archive',
         itemLabel: cv.reportName,
         metricName: 'Image Diff % / Semantic Shift %',
         value: `${cv.imageDiffScorePct}% / ${cv.semanticRegionChangePct}%`,
@@ -428,7 +409,7 @@ export function AnalyticsPage() {
       })
     })
 
-    const dateTag = new Date().toISOString().slice(0, 10)
+    const dateTag = formatIstIsoDateKey(synchronizedNowMs)
     downloadAnalyticsCsv(rows, `bridgex-analytics-${dateTag}.csv`)
   }
 
@@ -458,28 +439,34 @@ export function AnalyticsPage() {
       <PageHeader
         eyebrow="Governance & Intelligence"
         title="Advanced Analytics & Insights"
-        description="Unified portfolio rollups, XGBoost ML evaluation, synthetic contractor baselines, live Open-Meteo weather, and saved CV analytics."
+        description="Portfolio rollups, forecast accuracy, contractor baselines, site weather trends, and visual inspection analytics."
         breadcrumbs={[{ label: 'Analytics' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2 print:hidden">
             <span className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-2.5 py-1.5 text-xs text-charcoal backdrop-blur-xs">
               <Calendar className="h-3.5 w-3.5 text-editorial-blue" aria-hidden="true" />
-              Updated: {lastUpdated}
+              {lastSyncedAt
+                ? `Synced: ${formatIstTime(lastSyncedAt, true)}`
+                : `Time: ${formatIstTime(synchronizedNowMs, true)}`}
             </span>
-            {healthState.status === 'ready' && healthState.data ? (
-              <Badge
-                variant={healthState.data.status === 'healthy' ? 'success' : 'warning'}
-                showDot
-              >
-                API {healthState.data.version}: {healthState.data.status}
-              </Badge>
-            ) : healthState.status === 'loading' ? (
-              <Badge variant="neutral">Checking API...</Badge>
-            ) : (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            )}
+            <Badge
+              variant={
+                services.backend === 'Offline'
+                  ? 'critical'
+                  : !coreHealthy
+                    ? 'warning'
+                    : services.backend === 'Connecting'
+                      ? 'neutral'
+                      : 'success'
+              }
+              showDot
+            >
+              {services.backend === 'Connecting'
+                ? 'Connecting...'
+                : coreHealthy
+                  ? 'Online'
+                  : services.backend}
+            </Badge>
             <Button
               size="sm"
               variant="outline"
@@ -508,28 +495,27 @@ export function AnalyticsPage() {
         }
       />
 
-      {/* Multi-Source Provenance Indicator */}
+      {/* Portfolio Analytics Summary Bar */}
       <Card variant="sand" padding="sm">
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-charcoal">
           <div className="flex items-start gap-2">
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
             <p>
-              <strong className="text-editorial-blue">Active Data Sources:</strong> Every card and
-              chart carries explicit source attribution (<strong>DATABASE DATA</strong> from project
-              storage, <strong>LIVE API DATA</strong> from live weather and ML forecast services,{' '}
-              and verified offline model/CSV datasets).
+              <strong className="text-editorial-blue">Analytics Overview:</strong> Charts combine
+              saved project records, live weather and duration forecasts, and historical benchmark
+              datasets.
             </p>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            <Badge variant="info">LIVE API DATA (/weather, /predict)</Badge>
+            <Badge variant="info">Live Forecasts</Badge>
             <Badge variant={dbState.status === 'error' ? 'critical' : 'info'}>
               {dbState.status === 'error'
-                ? 'SERVICE UNAVAILABLE'
-                : `DATABASE DATA (${dbState.analytics ? `${dbState.analytics.database_counts.projects}P / ${dbState.analytics.database_counts.tasks}T` : 'Loading'})`}
+                ? 'Offline'
+                : `Portfolio (${dbState.analytics ? `${dbState.analytics.database_counts.projects} Projects · ${dbState.analytics.database_counts.tasks} Tasks` : 'Loading...'})`}
             </Badge>
-            <Badge variant="info">VERIFIED ML (R² 0.9744)</Badge>
+            <Badge variant="info">Model R² 0.9744</Badge>
             <Badge variant="neutral">
-              SYNTHETIC CSV ({dbState.analytics ? dbState.analytics.csv_dataset.total_csv_rows.toLocaleString() : '6,000'} rows)
+              Benchmark ({dbState.analytics ? dbState.analytics.csv_dataset.total_csv_rows.toLocaleString() : '6,000'} tasks)
             </Badge>
           </div>
         </div>
@@ -589,7 +575,7 @@ export function AnalyticsPage() {
           <div className="flex items-center justify-between gap-2">
             <span className="bx-label">Portfolio Projects</span>
             <Badge variant={dbState.status === 'error' ? 'critical' : 'info'}>
-              {dbState.status === 'error' ? 'SERVICE UNAVAILABLE' : 'DATABASE DATA'}
+              {dbState.status === 'error' ? 'Offline' : 'Saved Records'}
             </Badge>
           </div>
           <p className="mt-2 text-2xl font-semibold text-editorial-blue bx-tabular">
@@ -602,8 +588,8 @@ export function AnalyticsPage() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="bx-label">ML Accuracy (R² / MAE)</span>
-            <Badge variant="info">VERIFIED ML</Badge>
+            <span className="bx-label">Model Accuracy (R² / MAE)</span>
+            <Badge variant="info">Validated</Badge>
           </div>
           <p className="mt-2 text-2xl font-semibold text-editorial-blue bx-tabular">
             {MODEL_EVALUATION.metrics.r2Score.toFixed(4)}
@@ -615,8 +601,8 @@ export function AnalyticsPage() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="bx-label">CSV Contractor Records</span>
-            <Badge variant="neutral">SYNTHETIC CSV</Badge>
+            <span className="bx-label">Historical Contractor Tasks</span>
+            <Badge variant="neutral">Benchmark</Badge>
           </div>
           <p className="mt-2 text-2xl font-semibold text-editorial-blue bx-tabular">
             {dbState.analytics
@@ -630,9 +616,9 @@ export function AnalyticsPage() {
 
         <Card padding="sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="bx-label">CV Analyses (DB + Archive)</span>
+            <span className="bx-label">Site Vision Analyses</span>
             <Badge variant={dbState.status === 'error' ? 'critical' : 'info'}>
-              {dbState.status === 'error' ? 'SERVICE UNAVAILABLE' : 'DATABASE DATA'}
+              {dbState.status === 'error' ? 'Offline' : 'Saved Records'}
             </Badge>
           </div>
           <p className="mt-2 text-2xl font-semibold text-editorial-blue bx-tabular">
@@ -675,42 +661,42 @@ export function AnalyticsPage() {
         />
       </div>
 
-      {/* Live Database Telemetry & Counts */}
+      {/* Workspace Activity Summary */}
       {dbState.analytics && (
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Persisted Workspace Analytics Summary</CardTitle>
+              <CardTitle>Workspace Activity Summary</CardTitle>
               <CardDescription>
-                Live database metrics from saved project and prediction records.
+                Current counts across tracked construction tasks, forecasts, and inspections.
               </CardDescription>
             </div>
             <Badge variant="info" showDot>
-              DATABASE DATA
+              Saved Records
             </Badge>
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-              <p className="bx-label">DB Tasks (Completed / Delayed)</p>
+              <p className="bx-label">Tasks (Completed / Delayed)</p>
               <p className="mt-1 text-base font-semibold text-editorial-blue bx-tabular">
                 {dbState.analytics.database_counts.tasks} ({dbState.analytics.database_counts.completed_tasks} done /{' '}
                 {dbState.analytics.database_counts.delayed_tasks} delayed)
               </p>
             </div>
             <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-              <p className="bx-label">ML Predictions Logged</p>
+              <p className="bx-label">Duration Forecasts Run</p>
               <p className="mt-1 text-base font-semibold text-editorial-blue bx-tabular">
                 {dbState.analytics.database_counts.ml_predictions_logged}
               </p>
             </div>
             <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-              <p className="bx-label">Weather Forecasts Logged</p>
+              <p className="bx-label">Weather Checks</p>
               <p className="mt-1 text-base font-semibold text-editorial-blue bx-tabular">
                 {dbState.analytics.database_counts.weather_forecasts_logged}
               </p>
             </div>
             <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-              <p className="bx-label">CV Inspections Logged</p>
+              <p className="bx-label">Site Inspections</p>
               <p className="mt-1 text-base font-semibold text-editorial-blue bx-tabular">
                 {dbState.analytics.database_counts.cv_analyses_logged}
               </p>

@@ -9,12 +9,14 @@ import {
 import { AnimatePresence, motion } from 'motion/react'
 import {
   Bell,
+  Clock,
   FolderKanban,
   LayoutDashboard,
   LogIn,
   LogOut,
   Menu,
   Palette,
+  RefreshCw,
   Search,
   Settings,
   Shield,
@@ -23,9 +25,11 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom'
 import { findNavItemByPath, NAV_ITEMS } from '../../config/navigation'
 import { useAuth } from '../../context/useAuth'
+import { usePlatformSync } from '../../context/usePlatformSync'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { cn } from '../../lib/cn'
 import { BX_EASE } from '../../lib/motion'
+import { formatIstHeaderDate, formatIstTime } from '../../utils/dateTime'
 import { Badge } from '../ui'
 
 export interface TopHeaderHandle {
@@ -59,6 +63,15 @@ export function TopHeader({
   const location = useLocation()
   const navigate = useNavigate()
   const { user, logout } = useAuth()
+  const {
+    isSyncing,
+    coreHealthy,
+    optionalDegraded,
+    services,
+    synchronizedNowMs,
+    lastSyncedAt,
+    syncNow,
+  } = usePlatformSync()
 
   const [searchQuery, setSearchQuery] = useState('')
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 120)
@@ -75,13 +88,36 @@ export function TopHeader({
   const notifBoxRef = useRef<HTMLDivElement | null>(null)
   const profileBoxRef = useRef<HTMLDivElement | null>(null)
 
-  const [formattedDate] = useState(() =>
-    new Intl.DateTimeFormat('en-US', {
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric',
-    }).format(new Date()),
-  )
+  const formattedDate = formatIstHeaderDate(synchronizedNowMs)
+  const formattedClock = formatIstTime(synchronizedNowMs, false)
+  const formattedSyncTime = lastSyncedAt ? formatIstTime(lastSyncedAt, true) : null
+
+  const alertCount = useMemo(() => {
+    let count = 0
+    if (services.backend === 'Offline' || services.backend === 'Degraded') count += 1
+    if (services.mlModel === 'Model Not Loaded') count += 1
+    if (services.weather === 'Service Unavailable') count += 1
+    if (services.ollama === 'Service Unavailable') count += 1
+    return count
+  }, [services.backend, services.mlModel, services.ollama, services.weather])
+
+  const overallBadgeVariant =
+    services.backend === 'Offline'
+      ? 'critical'
+      : !coreHealthy || optionalDegraded
+        ? 'warning'
+        : services.backend === 'Connecting'
+          ? 'neutral'
+          : 'success'
+
+  const overallBadgeLabel =
+    services.backend === 'Offline'
+      ? 'Offline'
+      : !coreHealthy || optionalDegraded
+        ? 'Degraded'
+        : services.backend === 'Connecting'
+          ? 'Connecting'
+          : 'Online'
 
   useImperativeHandle(
     headerHandleRef,
@@ -253,6 +289,13 @@ export function TopHeader({
           >
             <p className="flex items-center gap-1.5 truncate text-[11px] font-medium tracking-wide text-sage">
               <span className="truncate">{formattedDate}</span>
+              <span className="opacity-55" aria-hidden="true">
+                ·
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10.5px] font-semibold text-editorial-blue bx-tabular">
+                <Clock className="h-3 w-3 text-coral" aria-hidden="true" />
+                {formattedClock}
+              </span>
               <span className="hidden opacity-55 sm:inline" aria-hidden="true">
                 ·
               </span>
@@ -393,6 +436,26 @@ export function TopHeader({
 
           <div className="mx-0.5 hidden h-5 w-px bg-sand sm:block" aria-hidden="true" />
 
+          {/* Global Backend Health Status Pill (hidden on very small widths) */}
+          <button
+            type="button"
+            onClick={() => void syncNow({ probeWeather: true, bumpDataVersion: true })}
+            title={
+              formattedSyncTime
+                ? `Last synced ${formattedSyncTime} (click to sync now)`
+                : 'Synchronizing backend services...'
+            }
+            className="hidden items-center gap-1.5 rounded-full border border-[var(--bx-glass-border)] bg-[var(--bx-glass-input)] px-2.5 py-1.5 text-[11px] font-medium text-charcoal transition-colors hover:border-coral/40 md:inline-flex"
+          >
+            <Badge variant={overallBadgeVariant} showDot>
+              {overallBadgeLabel}
+            </Badge>
+            <RefreshCw
+              className={cn('h-3 w-3 text-sage', isSyncing && 'animate-spin text-coral')}
+              aria-hidden="true"
+            />
+          </button>
+
           {/* Notification Bell Button + Popover (80ms stagger on intro) */}
           <div ref={notifBoxRef} className="relative shrink-0">
             <button
@@ -400,7 +463,7 @@ export function TopHeader({
               onClick={() => togglePopover('notifications')}
               aria-expanded={notificationsOpen}
               aria-controls="header-notifications-panel"
-              aria-label="Toggle notifications panel"
+              aria-label="Toggle notifications and service health panel"
               style={isRevealing ? { animationDelay: '80ms' } : undefined}
               className={cn(
                 'relative inline-flex h-10 w-10 items-center justify-center rounded-full transition-all duration-200',
@@ -411,10 +474,12 @@ export function TopHeader({
               )}
             >
               <Bell className="h-[17px] w-[17px]" strokeWidth={1.8} aria-hidden="true" />
-              <span
-                className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-coral ring-2 ring-[var(--bx-white-pure)]"
-                aria-hidden="true"
-              />
+              {alertCount > 0 && (
+                <span
+                  className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-coral ring-2 ring-[var(--bx-white-pure)]"
+                  aria-hidden="true"
+                />
+              )}
             </button>
 
             <AnimatePresence>
@@ -423,25 +488,65 @@ export function TopHeader({
                   key="notifications-popover"
                   id="header-notifications-panel"
                   role="region"
-                  aria-label="Notifications panel"
+                  aria-label="Synchronized service status and alerts"
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
                   transition={{ duration: 0.16, ease: BX_EASE }}
-                  className="fixed inset-x-3 top-[5.25rem] z-40 rounded-[24px] border border-[var(--bx-glass-border-strong)] bg-[var(--bx-glass-modal)] p-4 shadow-[var(--bx-shadow-glass-lg)] backdrop-blur-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-80"
+                  className="fixed inset-x-3 top-[5.25rem] z-40 rounded-[24px] border border-[var(--bx-glass-border-strong)] bg-[var(--bx-glass-modal)] p-4 shadow-[var(--bx-shadow-glass-lg)] backdrop-blur-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-88"
                 >
                   <div className="flex items-center justify-between border-b border-sand pb-2.5">
                     <span className="text-xs font-semibold uppercase tracking-wide text-charcoal">
-                      Notifications
+                      Workspace Sync &amp; Health
                     </span>
-                    <Badge variant="info" showDot>
-                      Live Workspace
+                    <Badge variant={overallBadgeVariant} showDot>
+                      {overallBadgeLabel}
                     </Badge>
                   </div>
-                  <p className="mt-3 text-xs leading-relaxed text-sage">
-                    No unread alerts. Weather risk checks, prediction runs, and project updates are
-                    tracked inside Executive Overview and Analytics.
-                  </p>
+
+                  <div className="mt-2.5 space-y-1.5 text-[11px] text-charcoal">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sage">Core Backend &amp; SQLite</span>
+                      <Badge variant={coreHealthy ? 'success' : 'critical'}>{services.database}</Badge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sage">XGBoost Delay Engine</span>
+                      <Badge variant={services.mlModel === 'Online' ? 'info' : 'warning'}>
+                        {services.mlModel}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sage">Computer Vision</span>
+                      <Badge variant={services.computerVision === 'Online' ? 'info' : 'warning'}>
+                        {services.computerVision}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sage">Weather Feed (Open-Meteo)</span>
+                      <Badge variant={services.weather === 'Online' ? 'info' : 'neutral'}>
+                        {services.weather}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-sage">Local AI (Ollama)</span>
+                      <Badge variant={services.ollama === 'Online' ? 'info' : 'neutral'}>
+                        {services.ollama}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between border-t border-sand pt-2.5 text-[11px] text-sage">
+                    <span>
+                      {formattedSyncTime ? `Synced: ${formattedSyncTime}` : 'Waiting for sync...'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void syncNow({ probeWeather: true, bumpDataVersion: true })}
+                      className="font-semibold text-coral hover:underline"
+                    >
+                      Sync Now
+                    </button>
+                  </div>
                 </motion.div>
               )}
             </AnimatePresence>

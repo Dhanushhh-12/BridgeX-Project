@@ -83,7 +83,7 @@ export const WeatherRiskCard = memo(function WeatherRiskCard({
         <div>
           <CardTitle>Weather Risk Analytics</CardTitle>
           <CardDescription>
-            Live Open-Meteo {weather ? `${weather.forecast_days}-day` : ''} forecast for {siteLabel}.
+            Live {weather ? `${weather.forecast_days}-day` : ''} rainfall forecast for {siteLabel}.
           </CardDescription>
         </div>
         <Badge
@@ -91,24 +91,24 @@ export const WeatherRiskCard = memo(function WeatherRiskCard({
           showDot
         >
           {status === 'ready'
-            ? 'LIVE API DATA'
+            ? 'Available'
             : status === 'error'
-              ? 'SERVICE UNAVAILABLE'
+              ? 'Offline'
               : 'Checking...'}
         </Badge>
       </CardHeader>
 
       <CardContent className="flex-1 space-y-4 p-[24px]">
         {status === 'loading' && (
-          <LoadingIndicator label="Fetching live Open-Meteo rainfall forecast..." />
+          <LoadingIndicator label="Fetching live rainfall forecast..." />
         )}
 
         {status === 'error' && (
           <ErrorState
-            title="Live Weather Unavailable"
+            title="Weather Service Offline"
             message={
               errorMessage ??
-              'Open-Meteo weather forecast could not be loaded. No placeholder forecast is displayed.'
+              'Weather information could not be retrieved right now. Please try again.'
             }
             action={
               <Button

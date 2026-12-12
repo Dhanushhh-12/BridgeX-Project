@@ -1,10 +1,36 @@
+export interface ServerTimePayload {
+  status?: string
+  server_date: string
+  server_time: string
+  formatted_date: string
+  formatted_time: string
+  timestamp: number
+  timestamp_ms: number
+  timezone: string
+  utc_offset: string
+  iso_8601: string
+  utc_iso_8601: string
+}
+
 export interface HealthResponse {
   status: string
+  core_healthy?: boolean
   application: string
   version: string
   database?: string
   ml_model?: string
+  computer_vision?: string
+  server_time?: ServerTimePayload
   checked_at?: string
+}
+
+export interface ComputerVisionServiceStatus {
+  status: 'healthy' | 'degraded' | 'unavailable'
+  available: boolean
+  model_loaded: boolean
+  cached_on_disk: boolean
+  model: string
+  detail: string
 }
 
 export interface OllamaServiceStatus {
@@ -21,7 +47,9 @@ export interface SystemInfoResponse {
   application_name: string
   version: string
   backend_status: string
+  core_healthy?: boolean
   checked_at?: string
+  server_time?: ServerTimePayload
   services?: {
     database: {
       status: 'healthy' | 'unavailable'
@@ -32,6 +60,7 @@ export interface SystemInfoResponse {
       loaded: boolean
       target: string
     }
+    computer_vision?: ComputerVisionServiceStatus
     ollama: OllamaServiceStatus
     weather: {
       status: 'healthy' | 'unavailable' | 'untested'
@@ -89,6 +118,13 @@ export interface DetectedClassRow {
   percentage_of_image_pixels: number
 }
 
+export interface SiteRegionGroup {
+  region: string
+  pixel_count: number
+  percentage_of_image_pixels: number
+  classes: string[]
+}
+
 export interface AnalyzeImageResponse {
   upload_status: string
   result_id: string
@@ -101,8 +137,12 @@ export interface AnalyzeImageResponse {
   analyzed_dimensions: { width: number; height: number }
   saved_upload_path?: string
   segmentation_status: string
+  processing_time_ms?: number
   model_used: string
   saved_mask_path?: string
+  segmented_mask_data_url?: string
+  overlay_image_data_url?: string
+  site_region_groups?: SiteRegionGroup[]
   detected_classes_count: number
   detected_classes: DetectedClassRow[]
   interpretation_note: string
@@ -321,6 +361,8 @@ export interface ManagedProjectRecord {
   is_demo_reference: boolean
   notes: string
   task_count?: number | null
+  owner_user_id?: number | null
+  created_at?: string
   updated_at: string
 }
 
@@ -354,7 +396,36 @@ export interface BackendTaskRecord {
   complexity_level: number
   reporting_period: '7d' | '14d' | '30d'
   is_demo_reference: boolean
+  created_at?: string
   updated_at: string
+}
+
+export interface ProgressHistoryRecord {
+  id: number
+  entity_type: 'project' | 'task'
+  entity_code: string
+  project_code: string
+  planned_progress_pct: number
+  actual_progress_pct: number
+  actual_duration_days: number | null
+  status: string
+  notes: string
+  recorded_by: number | null
+  recorded_by_username: string
+  recorded_at: string
+  update_date?: string | null
+}
+
+export interface ProgressHistoryResponse {
+  status: string
+  server_time?: ServerTimePayload
+  project_code: string
+  project_created_at?: string
+  project_updated_at?: string
+  created_at?: string
+  updated_at?: string
+  count: number
+  history: ProgressHistoryRecord[]
 }
 
 export interface BackendTasksResponse {
@@ -423,6 +494,7 @@ export interface ActivityEventRecord {
 export interface PlatformAnalyticsResponse {
   status: string
   generated_at?: string
+  server_time?: ServerTimePayload
   progress_formula?: string
   role: UserRole
   scoped_to_assigned: boolean
@@ -506,4 +578,155 @@ export interface UpdateProjectPayload {
   latitude?: number | null
   longitude?: number | null
   notes?: string
+  update_date?: string
+  description?: string
+}
+
+export interface RecordProjectProgressPayload {
+  actual_progress_pct: number
+  planned_progress_pct?: number
+  update_date?: string
+  description: string
+  status?: 'Active' | 'At Risk' | 'Completed'
+}
+
+export interface RecordProjectProgressResponse {
+  status: string
+  project: ManagedProjectRecord
+  entry: ProgressHistoryRecord | null
+}
+
+export interface CreateTaskPayload {
+  task_code: string
+  task_name: string
+  category: string
+  contractor: string
+  planned_duration_days: number
+  actual_duration_days?: number | null
+  planned_progress_pct?: number
+  actual_progress_pct?: number
+  status?: 'Completed' | 'In Progress' | 'Pending' | 'Delayed'
+  crew_size?: number
+  material_cost?: number
+  weather_risk?: number
+  complexity_level?: number
+  reporting_period?: '7d' | '14d' | '30d'
+}
+
+export type DelayRiskLevel = 'Low' | 'Medium' | 'High'
+
+export interface ShapDriverItem {
+  feature: string
+  label: string
+  input_value: string
+  shap_days: number
+  direction: 'increases_duration' | 'reduces_duration' | 'neutral'
+}
+
+export interface DelayReasonItem {
+  id: string
+  title: string
+  category: string
+  confidence: 'supported_by_data' | 'possible_contributing_factor'
+  severity: 'high' | 'medium' | 'low'
+  impact_days: number | null
+  evidence: string
+}
+
+export interface DelayWeatherContext {
+  status: 'available' | 'offline' | 'no_coordinates' | 'not_linked' | 'skipped'
+  rainy_days_count: number | null
+  total_rainfall_mm: number | null
+  forecast_days: number
+  rain_threshold_mm: number
+  note: string
+}
+
+export interface DownstreamDependentTask {
+  task_code: string
+  task_name: string
+  category: string
+  contractor: string
+  status: string
+  planned_duration_days: number
+  actual_progress_pct: number
+}
+
+export interface DelayConsequencesSummary {
+  summary: string
+  project_completion_impact: string
+  cost_and_resource_impact: string
+  progress_impact: string
+  downstream_tasks: DownstreamDependentTask[]
+  consequence_items: string[]
+}
+
+export interface PreventiveActionItem {
+  priority: 'High' | 'Medium' | 'Low' | string
+  category: string
+  action: string
+  rationale: string
+  target_factor: string
+}
+
+export interface ExplainPredictionPayload extends PredictionRequestPayload {
+  task_name?: string
+  project_code?: string
+  task_code?: string
+  include_weather?: boolean
+  include_ai_brief?: boolean
+}
+
+export interface ExplainPredictionResponse {
+  status: string
+  task_code: string | null
+  task_name: string
+  project_code: string | null
+  project_name: string | null
+  task_type: string
+  contractor: string
+  task_status: string | null
+  crew_size?: number
+  material_cost?: number
+  weather_risk?: number
+  complexity_level?: number
+  original_planned_duration: number
+  predicted_actual_duration: number
+  expected_delay_days: number
+  is_delay_predicted: boolean
+  delay_probability_supported: boolean
+  delay_probability_pct: number | null
+  delay_probability_note: string
+  delay_risk_level: DelayRiskLevel
+  units: string
+  shap_baseline_days: number | null
+  shap_drivers: ShapDriverItem[]
+  weather_context: DelayWeatherContext
+  main_reason: DelayReasonItem
+  contributing_factors: DelayReasonItem[]
+  expected_consequences: DelayConsequencesSummary
+  recommended_actions: PreventiveActionItem[]
+  ai_advisory_brief?: string | null
+  ai_brief_status?: 'available' | 'unavailable' | 'not_requested'
+  server_time?: ServerTimePayload
+  planned_progress_pct?: number
+  actual_progress_pct?: number
+}
+
+export interface WorkspaceDelayInsightsResponse {
+  status: string
+  evaluated_at?: string
+  server_time?: ServerTimePayload
+  summary: {
+    total_tasks: number
+    delayed_tasks_count: number
+    high_risk_count: number
+    medium_risk_count: number
+    low_risk_count: number
+    total_expected_delay_days: number
+    avg_expected_delay_days: number
+    weather_flagged_tasks: number
+  }
+  top_delay_reasons: Array<{ category: string; count: number }>
+  tasks: ExplainPredictionResponse[]
 }

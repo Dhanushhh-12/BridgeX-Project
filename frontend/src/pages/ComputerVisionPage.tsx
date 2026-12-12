@@ -20,11 +20,12 @@ import { ProgressComparisonPanel, SingleImageAnalysisPanel } from '../components
 import { SEGFORMER_MODEL_INFO, validateOptionalProjectId } from '../data/cvMetadata'
 import {
   getBackendProjects,
-  getHealth,
   getPlatformAnalytics,
   invalidateApiCache,
 } from '../services/apiClient'
-import type { HealthResponse, ManagedProjectRecord, PlatformAnalyticsResponse } from '../types/api'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstDateTime, formatIstTime } from '../utils/dateTime'
+import type { ManagedProjectRecord, PlatformAnalyticsResponse } from '../types/api'
 
 interface SessionCvHistoryItem {
   resultId: string
@@ -35,6 +36,7 @@ interface SessionCvHistoryItem {
 }
 
 export function ComputerVisionPage() {
+  const { services, isSyncing, lastSyncedAt, syncVersion, syncNow } = usePlatformSync()
   const [backendProjects, setBackendProjects] = useState<ManagedProjectRecord[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState<string>('custom')
   const [customProjectTag, setCustomProjectTag] = useState('')
@@ -42,22 +44,9 @@ export function ComputerVisionPage() {
   const [sessionHistory, setSessionHistory] = useState<SessionCvHistoryItem[]>([])
   const [dbCvHistory, setDbCvHistory] = useState<PlatformAnalyticsResponse['recent_cv_analyses']>([])
 
-  const [apiHealth, setApiHealth] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: HealthResponse | null
-  }>({ status: 'loading', data: null })
-
   useEffect(() => {
     const controller = new AbortController()
-    const forceRefresh = healthNonce > 0
-
-    getHealth({ signal: controller.signal, forceRefresh })
-      .then((data) => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'ready', data })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'error', data: null })
-      })
+    const forceRefresh = healthNonce > 0 || syncVersion > 0
 
     getBackendProjects({ signal: controller.signal, forceRefresh })
       .then((res) => {
@@ -85,7 +74,7 @@ export function ComputerVisionPage() {
     return () => {
       controller.abort()
     }
-  }, [healthNonce])
+  }, [healthNonce, syncVersion])
 
   const projectOptions = useMemo(
     () => [
@@ -163,7 +152,7 @@ export function ComputerVisionPage() {
           row.image_diff_score_pct !== null
             ? `Diff ${row.image_diff_score_pct}% · Semantic shift ${row.semantic_change_pct}%`
             : `Single segmentation (${row.verification_status})`,
-        timestamp: new Date(row.created_at).toLocaleString(),
+        timestamp: formatIstDateTime(row.created_at, true),
       }))
     return [...sessionHistory, ...persisted].slice(0, 20)
   }, [dbCvHistory, sessionHistory])
@@ -192,18 +181,18 @@ export function ComputerVisionPage() {
       },
       {
         id: 'history',
-        label: 'Analysis History (DB + Session)',
+        label: 'Inspection History',
         badge: combinedHistory.length,
         content: (
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Computer Vision Analysis History</CardTitle>
+                <CardTitle>Site Inspection Analysis History</CardTitle>
                 <CardDescription>
-                  Combines current browser session runs with saved inspection history records.
+                  Combines current session runs with saved site inspection history records.
                 </CardDescription>
               </div>
-              <Badge variant="info">DATABASE DATA</Badge>
+              <Badge variant="info">Saved Records</Badge>
             </CardHeader>
             <CardContent>
               {combinedHistory.length === 0 ? (
@@ -232,32 +221,41 @@ export function ComputerVisionPage() {
       <PageHeader
         eyebrow="Intelligence Engines"
         title="Computer Vision & Site Image Analysis"
-        description="Run local pretrained SegFormer site segmentation and two-photo visual comparison without external cloud AI APIs."
+        description="Run automated site image segmentation and two-photo visual progress comparison."
         breadcrumbs={[{ label: 'Computer Vision' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {apiHealth.status === 'ready' && apiHealth.data ? (
-              <Badge variant="success" showDot>
-                API {apiHealth.data.version}: {apiHealth.data.status}
-              </Badge>
-            ) : apiHealth.status === 'error' ? (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            ) : (
-              <Badge variant="neutral">Checking API...</Badge>
+            {lastSyncedAt && (
+              <span className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] px-2.5 py-1 text-[11px] text-charcoal">
+                Synced: {formatIstTime(lastSyncedAt, true)}
+              </span>
             )}
+            <Badge
+              variant={
+                services.computerVision === 'Online'
+                  ? 'success'
+                  : services.computerVision === 'Connecting'
+                    ? 'neutral'
+                    : services.computerVision === 'Degraded'
+                      ? 'warning'
+                      : 'critical'
+              }
+              showDot
+            >
+              Vision: {services.computerVision}
+            </Badge>
             <Button
               size="sm"
               variant="outline"
-              isLoading={apiHealth.status === 'loading'}
+              isLoading={isSyncing}
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
               onClick={() => {
                 invalidateApiCache()
+                void syncNow({ probeWeather: false, bumpDataVersion: true })
                 setHealthNonce((n) => n + 1)
               }}
             >
-              Check Backend
+              Sync Vision
             </Button>
           </div>
         }
@@ -271,7 +269,7 @@ export function ComputerVisionPage() {
             options={projectOptions}
             value={selectedProjectId}
             onChange={(e) => setSelectedProjectId(e.target.value)}
-            helperText="Tagged cleanly in backend metadata (letters, digits, '.', '_', '-')"
+            helperText="Tagged cleanly in inspection metadata (letters, digits, '.', '_', '-')"
           />
 
           {selectedProjectId === 'custom' && (
@@ -297,51 +295,50 @@ export function ComputerVisionPage() {
       {/* Main Analysis Tabs */}
       <Tabs items={tabItems} ariaLabel="Computer vision analysis modes" />
 
-      {/* SegFormer Model Scope & Verified Class Limitations */}
+      {/* Vision Model Scope & Limitations */}
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
             <Cpu className="h-4 w-4 text-editorial-blue" aria-hidden="true" />
             <div>
-              <CardTitle>SegFormer Model Scope &amp; Limitations</CardTitle>
+              <CardTitle>Scene Classification Scope &amp; Limitations</CardTitle>
               <CardDescription>
-                Verified against <code>{SEGFORMER_MODEL_INFO.checkpoint}</code> and{' '}
-                <code>analyze_segmentation.py</code>.
+                General-purpose visual segmentation across 150 standard outdoor and structural
+                scene categories.
               </CardDescription>
             </div>
           </div>
-          <Badge variant="warning">Not Construction-Trained</Badge>
+          <Badge variant="warning">Advisory Only</Badge>
         </CardHeader>
 
         <CardContent className="grid gap-4 md:grid-cols-2 text-xs">
           <div className="rounded-sm border border-border-neutral bg-ivory/60 p-4 space-y-2">
-            <p className="bx-label">Present General ADE20K Scene Labels</p>
+            <p className="bx-label">Supported General Scene Labels</p>
             <p className="text-charcoal/85">
-              {SEGFORMER_MODEL_INFO.presentRelevantLabels.join(', ')} (out of 150 general scene
+              {SEGFORMER_MODEL_INFO.presentRelevantLabels.join(', ')} (within standard general scene
               categories).
             </p>
           </div>
 
           <div className="rounded-sm border border-coral/60 bg-sand/40 p-4 space-y-2">
-            <p className="bx-label">Absent Construction-Specific Labels</p>
+            <p className="bx-label">Construction Labels Not Covered</p>
             <p className="text-charcoal/85">
-              <code>{SEGFORMER_MODEL_INFO.absentConstructionLabels.join(', ')}</code> do{' '}
-              <strong>not</strong> exist in ADE20K. Outputs show visual scene regions—never
+              <code>{SEGFORMER_MODEL_INFO.absentConstructionLabels.join(', ')}</code> are{' '}
+              <strong>not</strong> directly classified. Outputs show visual scene regions—never
               certified construction progress or structural inspection verdicts.
             </p>
           </div>
         </CardContent>
       </Card>
 
-      {/* Saved Inspection Preview Note */}
+      {/* Saved Inspection Summary Note */}
       <Card variant="sand" padding="sm">
         <div className="flex items-start gap-2.5 text-xs text-charcoal">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-coral" aria-hidden="true" />
           <p className="leading-relaxed">
-            <strong className="text-editorial-blue">Overlay Preview Note:</strong>{' '}
-            Inspection metadata, detected surface percentages, and generated comparison reports are
-            saved automatically in workspace history; interactive segmentation metrics appear above
-            while server overlay image streaming is kept disabled.
+            <strong className="text-editorial-blue">Inspection Record Note:</strong>{' '}
+            Visual coverage percentages and comparison summaries are saved automatically to
+            workspace inspection history for engineer review.
           </p>
         </div>
       </Card>

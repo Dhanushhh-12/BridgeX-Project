@@ -7,10 +7,17 @@ Existing CSV datasets, ML models, and CV folders are never altered or deleted.
 """
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
 import sqlite3
 from typing import Iterator
+
+try:
+    from zoneinfo import ZoneInfo
+
+    IST_TIMEZONE = ZoneInfo("Asia/Kolkata")
+except Exception:  # pragma: no cover - fallback when tzdata is absent
+    IST_TIMEZONE = timezone(timedelta(hours=5, minutes=30), name="IST")
 
 from config import DATA_DIR
 
@@ -113,6 +120,34 @@ def get_db_path() -> str:
 def utc_now_iso() -> str:
     """Return an ISO-8601 UTC timestamp string."""
     return datetime.now(timezone.utc).isoformat()
+
+
+def ist_now() -> datetime:
+    """Return the current timezone-aware datetime in Asia/Kolkata (IST, UTC+05:30)."""
+    return datetime.now(IST_TIMEZONE)
+
+
+def ist_now_iso() -> str:
+    """Return an ISO-8601 timestamp string in Asia/Kolkata (+05:30)."""
+    return ist_now().isoformat()
+
+
+def get_server_time_payload() -> dict:
+    """Build an authoritative synchronized server time payload in Asia/Kolkata."""
+    now_ist = ist_now()
+    now_utc = now_ist.astimezone(timezone.utc)
+    return {
+        "server_date": now_ist.strftime("%Y-%m-%d"),
+        "server_time": now_ist.strftime("%H:%M:%S"),
+        "formatted_date": now_ist.strftime("%A, %d %B %Y"),
+        "formatted_time": f"{now_ist.strftime('%I:%M:%S %p')} IST",
+        "timestamp": round(now_ist.timestamp(), 3),
+        "timestamp_ms": int(now_ist.timestamp() * 1000),
+        "timezone": "Asia/Kolkata",
+        "utc_offset": "+05:30",
+        "iso_8601": now_ist.isoformat(),
+        "utc_iso_8601": now_utc.isoformat(),
+    }
 
 
 def _create_connection(db_path: str) -> sqlite3.Connection:
@@ -445,6 +480,120 @@ def ensure_database_initialized(db_path: str | None = None) -> str:
             conn.execute(
                 "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);",
                 ("005_telemetry_and_audit_tables", utc_now_iso()),
+            )
+
+        if "006_progress_history_and_user_ownership" not in applied:
+            proj_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(projects);").fetchall()
+            }
+            if "owner_user_id" not in proj_cols:
+                conn.execute(
+                    "ALTER TABLE projects ADD COLUMN owner_user_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL;"
+                )
+
+            task_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(construction_tasks);").fetchall()
+            }
+            if "created_by" not in task_cols:
+                conn.execute(
+                    "ALTER TABLE construction_tasks ADD COLUMN created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL;"
+                )
+
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS progress_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    entity_type TEXT NOT NULL CHECK (entity_type IN ('project', 'task')),
+                    entity_code TEXT NOT NULL,
+                    project_code TEXT NOT NULL REFERENCES projects(project_code) ON DELETE CASCADE,
+                    planned_progress_pct REAL NOT NULL,
+                    actual_progress_pct REAL NOT NULL,
+                    actual_duration_days REAL NULL,
+                    status TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    recorded_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+                    recorded_by_username TEXT NOT NULL DEFAULT 'system',
+                    recorded_at TEXT NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_progress_history_project ON progress_history(project_code, id DESC);"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_progress_history_entity ON progress_history(entity_type, entity_code, id DESC);"
+            )
+
+            hist_count = conn.execute("SELECT COUNT(*) AS cnt FROM progress_history;").fetchone()["cnt"]
+            if hist_count == 0:
+                existing_projects = conn.execute("SELECT * FROM projects ORDER BY id ASC;").fetchall()
+                for proj in existing_projects:
+                    conn.execute(
+                        """
+                        INSERT INTO progress_history (
+                            entity_type, entity_code, project_code,
+                            planned_progress_pct, actual_progress_pct, actual_duration_days,
+                            status, notes, recorded_by, recorded_by_username, recorded_at
+                        ) VALUES ('project', ?, ?, ?, ?, NULL, ?, ?, ?, 'system', ?);
+                        """,
+                        (
+                            proj["project_code"],
+                            proj["project_code"],
+                            float(proj["planned_progress_pct"]),
+                            float(proj["actual_progress_pct"]),
+                            proj["status"],
+                            "Initial project baseline snapshot",
+                            proj["updated_by"],
+                            proj["updated_at"],
+                        ),
+                    )
+                existing_tasks = conn.execute("SELECT * FROM construction_tasks ORDER BY id ASC;").fetchall()
+                for tsk in existing_tasks:
+                    conn.execute(
+                        """
+                        INSERT INTO progress_history (
+                            entity_type, entity_code, project_code,
+                            planned_progress_pct, actual_progress_pct, actual_duration_days,
+                            status, notes, recorded_by, recorded_by_username, recorded_at
+                        ) VALUES ('task', ?, ?, ?, ?, ?, ?, ?, ?, 'system', ?);
+                        """,
+                        (
+                            tsk["task_code"],
+                            tsk["project_code"],
+                            float(tsk["planned_progress_pct"]),
+                            float(tsk["actual_progress_pct"]),
+                            tsk["actual_duration_days"],
+                            tsk["status"],
+                            "Initial task baseline snapshot",
+                            tsk["updated_by"],
+                            tsk["updated_at"],
+                        ),
+                    )
+
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);",
+                ("006_progress_history_and_user_ownership", utc_now_iso()),
+            )
+
+        if "007_progress_update_date" not in applied:
+            hist_cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(progress_history);").fetchall()
+            }
+            if "update_date" not in hist_cols:
+                conn.execute("ALTER TABLE progress_history ADD COLUMN update_date TEXT NULL;")
+            conn.execute(
+                """
+                UPDATE progress_history
+                SET update_date = substr(recorded_at, 1, 10)
+                WHERE update_date IS NULL OR trim(update_date) = '';
+                """
+            )
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?);",
+                ("007_progress_update_date", utc_now_iso()),
             )
 
         conn.commit()

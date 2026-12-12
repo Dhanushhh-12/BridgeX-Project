@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Check, LogOut, Server, ShieldCheck, UserCircle2, X } from 'lucide-react'
+import { useState } from 'react'
+import { Check, LogOut, RefreshCw, Server, ShieldCheck, UserCircle2, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { PageHeader } from '../components/layout'
 import {
@@ -10,10 +10,11 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  SkeletonBlock,
 } from '../components/ui'
 import { useAuth } from '../context/useAuth'
-import { getSystemInfo } from '../services/apiClient'
-import type { SystemInfoResponse } from '../types/api'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstDateTime } from '../utils/dateTime'
 
 const PERMISSION_LABELS: Array<{ key: keyof NonNullable<ReturnType<typeof useAuth>['user']>['permissions']; label: string }> = [
   { key: 'can_manage_users', label: 'Manage users & assign roles' },
@@ -26,26 +27,10 @@ const PERMISSION_LABELS: Array<{ key: keyof NonNullable<ReturnType<typeof useAut
 
 export function SettingsPage() {
   const { user, expiresAt, logout } = useAuth()
+  const { services, coreHealthy, isSyncing, lastSyncedAt, synchronizedNowMs, syncNow } =
+    usePlatformSync()
   const navigate = useNavigate()
-  const [sysState, setSysState] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: SystemInfoResponse | null
-  }>({ status: 'loading', data: null })
   const [signingOut, setSigningOut] = useState(false)
-
-  useEffect(() => {
-    let cancelled = false
-    getSystemInfo(true)
-      .then((res) => {
-        if (!cancelled) setSysState({ status: 'ready', data: res })
-      })
-      .catch(() => {
-        if (!cancelled) setSysState({ status: 'error', data: null })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
 
   async function handleSignOut() {
     setSigningOut(true)
@@ -106,9 +91,9 @@ export function SettingsPage() {
                   </p>
                 </div>
                 <div className="rounded-sm border border-border-neutral bg-ivory/60 p-3">
-                  <p className="bx-label">JWT Expiration (UTC)</p>
+                  <p className="bx-label">Session Expiration (IST)</p>
                   <p className="mt-1 font-mono text-[11px] text-charcoal">
-                    {expiresAt ? new Date(expiresAt).toLocaleString() : 'Active session'}
+                    {expiresAt ? formatIstDateTime(expiresAt, true) : 'Active session'}
                   </p>
                 </div>
               </div>
@@ -164,55 +149,105 @@ export function SettingsPage() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Server className="h-4 w-4 text-editorial-blue" aria-hidden="true" />
-            <CardTitle>Backend Security &amp; Live Services Runtime</CardTitle>
+            <CardTitle>Connected Platform Services (Asia/Kolkata Sync)</CardTitle>
           </div>
-          {sysState.status === 'ready' && sysState.data ? (
-            <Badge variant="success" showDot>
-              {sysState.data.backend_status} · LIVE API DATA
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant={
+                services.backend === 'Offline'
+                  ? 'critical'
+                  : !coreHealthy
+                    ? 'warning'
+                    : services.backend === 'Connecting'
+                      ? 'neutral'
+                      : 'success'
+              }
+              showDot
+            >
+              {services.backend === 'Connecting'
+                ? 'Connecting...'
+                : coreHealthy
+                  ? 'Online'
+                  : services.backend}
             </Badge>
-          ) : sysState.status === 'loading' ? (
-            <Badge variant="neutral">Checking Services...</Badge>
-          ) : (
-            <Badge variant="critical" showDot>
-              SERVICE UNAVAILABLE
-            </Badge>
-          )}
+            <Button
+              size="sm"
+              variant="outline"
+              isLoading={isSyncing}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={() => void syncNow({ probeWeather: true, bumpDataVersion: true })}
+            >
+              Check All Services
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-3 pt-0 text-xs text-charcoal/85">
-          <p>
-            {sysState.status === 'loading'
-              ? 'Checking platform health, database, XGBoost ML, Weather, and AI Assistant...'
-              : sysState.status === 'ready' && sysState.data
-                ? `${sysState.data.application_name} v${sysState.data.version} — Authenticated session security and service monitoring active.${sysState.data.checked_at ? ` Checked ${new Date(sysState.data.checked_at).toLocaleString()}.` : ''}`
-                : 'Live service health checks are temporarily unavailable. Please retry in a moment.'}
-          </p>
-          {sysState.status === 'ready' && sysState.data?.services && (
-            <div className="flex flex-wrap gap-2">
-              <Badge variant={sysState.data.services.database.connected ? 'info' : 'critical'} showDot>
-                Database: {sysState.data.services.database.connected ? 'DATABASE DATA' : 'SERVICE UNAVAILABLE'}
-              </Badge>
-              <Badge variant={sysState.data.services.ml_model.loaded ? 'info' : 'critical'} showDot>
-                XGBoost ML: {sysState.data.services.ml_model.loaded ? 'LIVE API DATA' : 'SERVICE UNAVAILABLE'}
-              </Badge>
-              <Badge
-                variant={sysState.data.services.weather.status === 'healthy' ? 'info' : 'critical'}
-                showDot
-              >
-                Open-Meteo:{' '}
-                {sysState.data.services.weather.status === 'healthy'
-                  ? 'LIVE API DATA'
-                  : 'SERVICE UNAVAILABLE'}
-              </Badge>
-              <Badge
-                variant={sysState.data.services.ollama.status === 'healthy' ? 'info' : 'critical'}
-                showDot
-              >
-                Ollama ({sysState.data.services.ollama.model}):{' '}
-                {sysState.data.services.ollama.status === 'healthy'
-                  ? 'LIVE API DATA'
-                  : 'SERVICE UNAVAILABLE'}
-              </Badge>
+          {isSyncing && services.backend === 'Connecting' ? (
+            <div className="space-y-2.5">
+              <SkeletonBlock className="h-4 w-72" />
+              <div className="flex flex-wrap gap-2">
+                <SkeletonBlock className="h-6 w-28" />
+                <SkeletonBlock className="h-6 w-32" />
+                <SkeletonBlock className="h-6 w-28" />
+                <SkeletonBlock className="h-6 w-28" />
+                <SkeletonBlock className="h-6 w-28" />
+              </div>
             </div>
+          ) : (
+            <>
+              <p>
+                {services.backend !== 'Offline'
+                  ? `Workspace session security active. Current synchronized IST time: ${formatIstDateTime(synchronizedNowMs, true)}.${lastSyncedAt ? ` Last backend sync: ${formatIstDateTime(lastSyncedAt, true)}.` : ''}`
+                  : 'Platform backend services are currently unreachable. Retrying automatically.'}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Badge variant={services.backend === 'Online' ? 'success' : 'critical'} showDot>
+                  FastAPI Backend: {services.backend}
+                </Badge>
+                <Badge variant={services.database === 'Online' ? 'success' : 'critical'} showDot>
+                  SQLite Database: {services.database}
+                </Badge>
+                <Badge
+                  variant={
+                    services.mlModel === 'Online'
+                      ? 'info'
+                      : services.mlModel === 'Model Not Loaded'
+                        ? 'warning'
+                        : 'critical'
+                  }
+                  showDot
+                >
+                  XGBoost Predictor: {services.mlModel}
+                </Badge>
+                <Badge
+                  variant={
+                    services.computerVision === 'Online'
+                      ? 'info'
+                      : services.computerVision === 'Degraded'
+                        ? 'warning'
+                        : 'critical'
+                  }
+                  showDot
+                >
+                  Computer Vision: {services.computerVision}
+                </Badge>
+                <Badge
+                  variant={
+                    services.weather === 'Online'
+                      ? 'info'
+                      : services.weather === 'Service Unavailable'
+                        ? 'warning'
+                        : 'neutral'
+                  }
+                  showDot
+                >
+                  Weather API: {services.weather}
+                </Badge>
+                <Badge variant={services.ollama === 'Online' ? 'info' : 'neutral'} showDot>
+                  Ollama Local AI: {services.ollama}
+                </Badge>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

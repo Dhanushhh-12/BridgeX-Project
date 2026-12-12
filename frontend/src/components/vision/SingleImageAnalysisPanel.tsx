@@ -1,5 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { Camera, CheckCircle2, Info, Lock } from 'lucide-react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { Camera, CheckCircle2, Download, Info, Layers, RefreshCw, SlidersHorizontal } from 'lucide-react'
 import {
   Bar,
   BarChart,
@@ -18,6 +18,8 @@ import {
   CHART_TOOLTIP_STYLE,
 } from '../../lib/theme'
 import { ApiClientError, postAnalyzeImage, toUserErrorMessage } from '../../services/apiClient'
+import { usePlatformSync } from '../../context/usePlatformSync'
+import { formatIstTime } from '../../utils/dateTime'
 import type { AnalyzeImageResponse, DetectedClassRow } from '../../types/api'
 import {
   Badge,
@@ -51,9 +53,14 @@ export function SingleImageAnalysisPanel({
   selectedProjectLabel,
   onAnalysisComplete,
 }: SingleImageAnalysisPanelProps) {
+  const { synchronizedNowMs, reportCvModelLoaded } = usePlatformSync()
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [description, setDescription] = useState('')
   const [uploadPct, setUploadPct] = useState(0)
+  const [viewMode, setViewMode] = useState<'grid' | 'slider'>('grid')
+  const [compareLayer, setCompareLayer] = useState<'overlay' | 'mask'>('overlay')
+  const [sliderPct, setSliderPct] = useState(50)
+  const isSubmittingRef = useRef(false)
   const previewUrl = useObjectUrl(selectedFile)
 
   const [state, setState] = useState<{
@@ -63,10 +70,9 @@ export function SingleImageAnalysisPanel({
     errorCode: number | null
   }>({ status: 'idle', data: null, error: null, errorCode: null })
 
-  async function handleAnalyze(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!selectedFile) return
-
+  async function runSegmentationAnalysis() {
+    if (!selectedFile || isSubmittingRef.current) return
+    isSubmittingRef.current = true
     setUploadPct(0)
     setState({ status: 'loading', data: null, error: null, errorCode: null })
 
@@ -81,6 +87,7 @@ export function SingleImageAnalysisPanel({
       )
 
       setState({ status: 'ready', data: response, error: null, errorCode: null })
+      reportCvModelLoaded(true)
       const topLabel = response.detected_classes[0]
         ? `${response.detected_classes[0].predicted_class_name} (${response.detected_classes[0].percentage_of_image_pixels}%)`
         : `${response.detected_classes_count} classes`
@@ -89,11 +96,7 @@ export function SingleImageAnalysisPanel({
         kind: 'single',
         resultId: response.result_id,
         summary: `Single segmentation: ${topLabel}`,
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        }),
+        timestamp: formatIstTime(synchronizedNowMs, true),
         projectLabel: response.project_id ?? 'General',
       })
     } catch (err) {
@@ -104,7 +107,23 @@ export function SingleImageAnalysisPanel({
         error: toUserErrorMessage(err, 'Failed to analyze uploaded image.'),
         errorCode: code,
       })
+    } finally {
+      isSubmittingRef.current = false
     }
+  }
+
+  function handleAnalyze(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void runSegmentationAnalysis()
+  }
+
+  function downloadDataUrl(dataUrl: string, filename: string) {
+    const link = document.createElement('a')
+    link.href = dataUrl
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
   }
 
   const classColumns: TableColumn<DetectedClassRow>[] = useMemo(
@@ -146,14 +165,14 @@ export function SingleImageAnalysisPanel({
           <div>
             <CardTitle>Single-Image Semantic Segmentation</CardTitle>
             <CardDescription>
-              Analyze a construction site photograph with local ADE20K scene classification.
+              Analyze a construction site photograph using automated scene classification.
             </CardDescription>
           </div>
-          <Badge variant="info">ADE20K Pretrained</Badge>
+          <Badge variant="info">Vision Engine</Badge>
         </CardHeader>
 
         <CardContent>
-          <form onSubmit={(e) => void handleAnalyze(e)} className="space-y-4">
+          <form onSubmit={handleAnalyze} className="space-y-4">
             <ImageDropzone
               label="Construction Site Photograph"
               file={selectedFile}
@@ -181,7 +200,7 @@ export function SingleImageAnalysisPanel({
                   <span>
                     {uploadPct < 100
                       ? `Uploading image (${uploadPct}%)...`
-                      : 'Upload complete — Running CPU SegFormer segmentation...'}
+                      : 'Upload complete — Running site image segmentation...'}
                   </span>
                   <span className="font-mono">{uploadPct}%</span>
                 </div>
@@ -191,7 +210,7 @@ export function SingleImageAnalysisPanel({
                     style={{ width: `${uploadPct}%` }}
                   />
                 </div>
-                <LoadingIndicator inline size="sm" label="Processing image pixels on local CPU..." />
+                <LoadingIndicator inline size="sm" label="Analyzing site image features..." />
               </div>
             )}
 
@@ -220,73 +239,248 @@ export function SingleImageAnalysisPanel({
                 : 'Image Analysis Failed'
           }
           message={state.error ?? 'Could not complete image analysis right now. Please retry.'}
+          action={
+            selectedFile ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={() => void runSegmentationAnalysis()}
+              >
+                Retry Analysis
+              </Button>
+            ) : undefined
+          }
         />
       )}
 
       {state.status === 'ready' && state.data && (
         <div className="space-y-6">
-          {/* Output Comparison Summary (No Server Path Exposure) */}
           <Card>
             <CardHeader>
               <div>
                 <CardTitle>Segmentation Output Summary</CardTitle>
                 <CardDescription>
-                  Reference ID: <code className="font-mono">{state.data.result_id}</code> · Format:{' '}
-                  {state.data.image_format} · Analyzed at {state.data.analyzed_dimensions.width}×
+                  Reference: <code className="font-mono">{state.data.result_id}</code> · Format:{' '}
+                  {state.data.image_format} · Original {state.data.dimensions.width}×
+                  {state.data.dimensions.height} px · Analyzed {state.data.analyzed_dimensions.width}×
                   {state.data.analyzed_dimensions.height} px
+                  {typeof state.data.processing_time_ms === 'number' &&
+                    ` · Processing time ${(state.data.processing_time_ms / 1000).toFixed(2)} s`}
                 </CardDescription>
               </div>
-              <Badge variant="success" showDot>
-                <CheckCircle2 className="h-3 w-3 text-sage" aria-hidden="true" />
-                {state.data.segmentation_status}
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="success" showDot>
+                  <CheckCircle2 className="h-3 w-3 text-sage" aria-hidden="true" />
+                  {state.data.segmentation_status}
+                </Badge>
+                {state.data.segmented_mask_data_url && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      downloadDataUrl(
+                        state.data!.segmented_mask_data_url!,
+                        `${state.data!.result_id}_mask.png`,
+                      )
+                    }
+                  >
+                    Download Mask
+                  </Button>
+                )}
+                {state.data.overlay_image_data_url && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      downloadDataUrl(
+                        state.data!.overlay_image_data_url!,
+                        `${state.data!.result_id}_overlay.png`,
+                      )
+                    }
+                  >
+                    Download Overlay
+                  </Button>
+                )}
+              </div>
             </CardHeader>
 
             <CardContent className="space-y-5">
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
-                  <p className="bx-label mb-2">Original Uploaded Image</p>
-                  {previewUrl ? (
-                    <img
-                      src={previewUrl}
-                      alt={`Original ${state.data.original_filename}`}
-                      className="max-h-72 w-full rounded-[8px] border border-[var(--bx-glass-border)] object-contain bg-[var(--bx-glass-card)]"
-                    />
-                  ) : (
-                    <EmptyState title="Preview cleared" description="Original preview unavailable." />
+              {/* View Switcher & Metadata Summary */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={viewMode === 'grid' ? 'primary' : 'outline'}
+                    leftIcon={<Layers className="h-3.5 w-3.5" />}
+                    onClick={() => setViewMode('grid')}
+                  >
+                    Side-by-Side View
+                  </Button>
+                  {previewUrl &&
+                    (state.data.overlay_image_data_url || state.data.segmented_mask_data_url) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={viewMode === 'slider' ? 'primary' : 'outline'}
+                        leftIcon={<SlidersHorizontal className="h-3.5 w-3.5" />}
+                        onClick={() => setViewMode('slider')}
+                      >
+                        Compare Slider
+                      </Button>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap gap-2 text-xs">
+                  <Badge variant="neutral">
+                    Original {state.data.dimensions.width}×{state.data.dimensions.height}
+                  </Badge>
+                  <Badge variant="info">
+                    {state.data.detected_classes_count} Detected Categories
+                  </Badge>
+                  {typeof state.data.processing_time_ms === 'number' && (
+                    <Badge variant="success">
+                      {(state.data.processing_time_ms / 1000).toFixed(2)}s Inference
+                    </Badge>
                   )}
                 </div>
+              </div>
 
-                <div className="flex flex-col justify-between rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-4 backdrop-blur-sm">
-                  <div className="space-y-2">
-                    <p className="bx-label">Generated Segmentation Mask Artifact</p>
-                    <div className="flex items-start gap-2.5 text-xs text-charcoal">
-                      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-editorial-blue" aria-hidden="true" />
-                      <p className="leading-relaxed">
-                        SegFormer generated a colored segmentation mask under reference{' '}
-                        <code>{state.data.result_id}</code>. For security (keeping server storage
-                        paths private), mask image binaries are withheld and detected class pixel
-                        distributions are summarized directly below.
-                      </p>
-                    </div>
+              {/* Visual Output Panels */}
+              {viewMode === 'grid' ? (
+                <div className="grid gap-4 lg:grid-cols-3">
+                  <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
+                    <p className="bx-label mb-2">1. Original Site Image</p>
+                    {previewUrl ? (
+                      <img
+                        src={previewUrl}
+                        alt={`Original ${state.data.original_filename}`}
+                        className="max-h-72 w-full rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] object-contain"
+                      />
+                    ) : (
+                      <EmptyState title="Preview cleared" description="Original preview unavailable." />
+                    )}
                   </div>
 
-                  <div className="mt-4 grid grid-cols-2 gap-3 text-xs">
-                    <div className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] p-2.5">
-                      <span className="bx-label">Original Size</span>
-                      <p className="mt-1 font-mono font-semibold text-editorial-blue">
-                        {state.data.dimensions.width}×{state.data.dimensions.height}
-                      </p>
-                    </div>
-                    <div className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] p-2.5">
-                      <span className="bx-label">Detected Labels</span>
-                      <p className="mt-1 font-mono font-semibold text-editorial-blue">
-                        {state.data.detected_classes_count} ADE20K classes
-                      </p>
-                    </div>
+                  <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
+                    <p className="bx-label mb-2">2. Color-Coded Overlay</p>
+                    {state.data.overlay_image_data_url ? (
+                      <img
+                        src={state.data.overlay_image_data_url}
+                        alt={`Color-coded segmentation overlay for ${state.data.original_filename}`}
+                        className="max-h-72 w-full rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] object-contain"
+                      />
+                    ) : (
+                      <EmptyState title="Overlay unavailable" description="Run analysis to render overlay." />
+                    )}
+                  </div>
+
+                  <div className="rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-3 backdrop-blur-sm">
+                    <p className="bx-label mb-2">3. Segmentation Mask</p>
+                    {state.data.segmented_mask_data_url ? (
+                      <img
+                        src={state.data.segmented_mask_data_url}
+                        alt={`Segmentation mask for ${state.data.original_filename}`}
+                        className="max-h-72 w-full rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] object-contain"
+                      />
+                    ) : (
+                      <EmptyState title="Mask unavailable" description="Mask image was not returned." />
+                    )}
                   </div>
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-3 rounded-[10px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card-subtle)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-editorial-blue">Comparison Layer:</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={compareLayer === 'overlay' ? 'primary' : 'outline'}
+                        onClick={() => setCompareLayer('overlay')}
+                      >
+                        Color Overlay
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={compareLayer === 'mask' ? 'primary' : 'outline'}
+                        onClick={() => setCompareLayer('mask')}
+                      >
+                        Segmentation Mask
+                      </Button>
+                    </div>
+                    <span className="font-mono text-charcoal/75">
+                      Split: {sliderPct}% Segmented / {100 - sliderPct}% Original
+                    </span>
+                  </div>
+
+                  <div className="relative mx-auto max-h-[400px] w-full max-w-3xl overflow-hidden rounded-[8px] border border-[var(--bx-glass-border)] bg-black/5">
+                    <img
+                      src={previewUrl ?? ''}
+                      alt="Original comparison base"
+                      className="block max-h-[400px] w-full object-contain"
+                    />
+                    <img
+                      src={
+                        compareLayer === 'overlay'
+                          ? (state.data.overlay_image_data_url ?? state.data.segmented_mask_data_url ?? '')
+                          : (state.data.segmented_mask_data_url ?? '')
+                      }
+                      alt="Segmented comparison overlay"
+                      className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+                      style={{ clipPath: `inset(0 ${100 - sliderPct}% 0 0)` }}
+                    />
+                    <div
+                      className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.45)]"
+                      style={{ left: `${sliderPct}%` }}
+                    />
+                  </div>
+
+                  <div className="mx-auto flex max-w-3xl items-center gap-3">
+                    <span className="text-[11px] font-medium text-charcoal/75">Segmented</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={sliderPct}
+                      aria-label="Original vs segmented comparison slider"
+                      onChange={(e) => setSliderPct(Number(e.target.value))}
+                      className="w-full accent-[#4680ff]"
+                    />
+                    <span className="text-[11px] font-medium text-charcoal/75">Original</span>
+                  </div>
+                </div>
+              )}
+
+              {/* Grouped Site Regions Identified */}
+              {state.data.site_region_groups && state.data.site_region_groups.length > 0 && (
+                <div className="space-y-2">
+                  <p className="bx-label">Detected Site Region Breakdown</p>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                    {state.data.site_region_groups.map((grp) => (
+                      <div
+                        key={grp.region}
+                        className="rounded-[8px] border border-[var(--bx-glass-border)] bg-[var(--bx-glass-card)] p-3 text-xs"
+                      >
+                        <p className="font-semibold text-editorial-blue">{grp.region}</p>
+                        <p className="mt-1 text-lg font-semibold text-editorial-blue bx-tabular">
+                          {grp.percentage_of_image_pixels.toFixed(1)}%
+                        </p>
+                        <p className="mt-1 truncate text-[11px] text-charcoal/70">
+                          {grp.classes.join(', ')}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {state.data.detected_classes.length > 0 && (
                 <div className="h-[230px] w-full" aria-label="Detected ADE20K class share bar chart">

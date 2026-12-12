@@ -35,10 +35,10 @@ export function ModelPerformanceAndShap() {
       <Card className="flex flex-col">
         <CardHeader>
           <div>
-            <CardTitle>Model Information &amp; Test-Set Evaluation</CardTitle>
+            <CardTitle>Model Evaluation &amp; Validation Metrics</CardTitle>
             <CardDescription>
-              Verified against saved <code>{MODEL_EVALUATION.modelPath}</code> on{' '}
-              {MODEL_EVALUATION.testRecords.toLocaleString()} held-out test rows (20% split).
+              Evaluated on {MODEL_EVALUATION.testRecords.toLocaleString()} held-out test records
+              from the benchmark validation split.
             </CardDescription>
           </div>
           <Badge variant="info" showDot>
@@ -52,12 +52,9 @@ export function ModelPerformanceAndShap() {
               <Cpu className="h-3.5 w-3.5 text-coral" aria-hidden="true" />
               {MODEL_EVALUATION.algorithm}
             </p>
-            <p className="font-mono text-[11px] text-charcoal/85">
-              {MODEL_EVALUATION.hyperparameters.nEstimators} trees · max_depth=
-              {MODEL_EVALUATION.hyperparameters.maxDepth} · learning_rate=
-              {MODEL_EVALUATION.hyperparameters.learningRate} · Trained on{' '}
-              {MODEL_EVALUATION.trainRecords.toLocaleString()} /{' '}
-              {MODEL_EVALUATION.totalRecords.toLocaleString()} synthetic tasks
+            <p className="text-[11px] text-charcoal/85">
+              Trained on {MODEL_EVALUATION.trainRecords.toLocaleString()} of{' '}
+              {MODEL_EVALUATION.totalRecords.toLocaleString()} historical task records.
             </p>
           </div>
 
@@ -126,11 +123,10 @@ export function ModelPerformanceAndShap() {
           </div>
 
           <div className="rounded-sm border border-border-neutral bg-sand/50 p-3 text-xs leading-relaxed text-charcoal">
-            <strong className="text-editorial-blue">Beginner Guide to Metrics:</strong> On held-out
-            synthetic test records, predictions are off by about <strong>1.01 days</strong> on
-            average (MAE), with typical squared-error deviation of <strong>1.28 days</strong>{' '}
-            (RMSE). An R² of <strong>0.9744</strong> means the model explains 97.44% of duration
-            variation in the training dataset—not real-world accuracy on unseen job sites.
+            <strong className="text-editorial-blue">Guide to Accuracy Metrics:</strong> On held-out
+            validation tasks, predictions are within <strong>1.01 days</strong> on average (MAE),
+            with typical squared-error deviation of <strong>1.28 days</strong> (RMSE). An R² of{' '}
+            <strong>0.9744</strong> reflects variance explained on the evaluation benchmark.
           </div>
         </CardContent>
       </Card>

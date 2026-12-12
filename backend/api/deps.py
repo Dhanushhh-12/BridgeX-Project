@@ -41,6 +41,19 @@ def get_current_user(session: tuple[dict, dict] = Depends(get_current_session)) 
     return session[0]
 
 
+def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> dict | None:
+    """Resolve authenticated user if a valid Bearer JWT is sent; otherwise return None."""
+    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        return None
+    try:
+        user, _claims = decode_and_verify_token(credentials.credentials)
+        return user
+    except AuthenticationFailedError:
+        return None
+
+
 def require_roles(*allowed_roles: str) -> Callable:
     """Dependency factory enforcing one of allowed_roles on the backend."""
     allowed_set = {role.lower() for role in allowed_roles}

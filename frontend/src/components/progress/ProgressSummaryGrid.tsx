@@ -24,11 +24,11 @@ export function ProgressSummaryGrid({
 }: ProgressSummaryGridProps) {
   const sourceBadge =
     dbStatus === 'error' ? (
-      <Badge variant="critical">SERVICE UNAVAILABLE</Badge>
+      <Badge variant="critical">Offline</Badge>
     ) : dbStatus === 'loading' ? (
-      <Badge variant="neutral">Loading DB</Badge>
+      <Badge variant="neutral">Loading...</Badge>
     ) : (
-      <Badge variant="info">DATABASE DATA</Badge>
+      <Badge variant="info">Saved Records</Badge>
     )
 
   const cards = [
@@ -36,7 +36,7 @@ export function ProgressSummaryGrid({
       id: 'total-tasks',
       label: 'Total Tasks',
       value: dbStatus === 'error' ? 'Unavailable' : String(totalTasks),
-      note: seededReferenceOnly ? 'Database · Seeded Ref' : 'Saved task records',
+      note: seededReferenceOnly ? 'Sample reference tasks' : 'Saved task records',
       icon: Layers,
       accent: 'text-editorial-blue',
     },

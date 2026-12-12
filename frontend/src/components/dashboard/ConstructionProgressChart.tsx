@@ -76,8 +76,8 @@ export const ConstructionProgressChart = memo(function ConstructionProgressChart
         <div>
           <CardTitle>Construction Progress Analytics</CardTitle>
           <CardDescription>
-            Duration-weighted planned vs. actual completion (%) from project task records
-            {hasSeededRefs ? ' (includes seeded reference rows).' : '.'}
+            Duration-weighted planned vs. actual completion (%) from project tasks
+            {hasSeededRefs ? ' (includes sample projects).' : '.'}
           </CardDescription>
         </div>
         <Badge
@@ -85,10 +85,10 @@ export const ConstructionProgressChart = memo(function ConstructionProgressChart
           showDot
         >
           {status === 'error'
-            ? 'SERVICE UNAVAILABLE'
+            ? 'Offline'
             : status === 'loading'
-              ? 'Loading DB'
-              : 'DATABASE DATA'}
+              ? 'Loading...'
+              : 'Saved Records'}
         </Badge>
       </CardHeader>
 
@@ -98,7 +98,7 @@ export const ConstructionProgressChart = memo(function ConstructionProgressChart
         ) : status === 'error' ? (
           <ErrorState
             compact
-            title="Database Progress Unavailable"
+            title="Project Progress Unavailable"
             message={errorMessage ?? 'Unable to load project progress right now. Please try again.'}
           />
         ) : chartData.length === 0 ? (

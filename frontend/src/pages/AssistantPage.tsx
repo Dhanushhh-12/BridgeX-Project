@@ -27,48 +27,19 @@ import {
   SUGGESTED_ASSISTANT_PROMPTS,
   validateChatMessage,
 } from '../data/assistantSuggestions'
-import { ApiClientError, getHealth, getSystemInfo, postAiChat, toUserErrorMessage } from '../services/apiClient'
-import type { HealthResponse, OllamaServiceStatus } from '../types/api'
+import { ApiClientError, postAiChat, toUserErrorMessage } from '../services/apiClient'
+import { usePlatformSync } from '../context/usePlatformSync'
+import { formatIstTime } from '../utils/dateTime'
 
 export function AssistantPage() {
+  const { services, isSyncing, synchronizedNowMs, syncNow } = usePlatformSync()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [draft, setDraft] = useState('')
   const [inputError, setInputError] = useState<string | null>(null)
   const [apiError, setApiError] = useState<{ title: string; message: string } | null>(null)
   const [isSending, setIsSending] = useState(false)
-  const [healthNonce, setHealthNonce] = useState(0)
-
-  const [apiHealth, setApiHealth] = useState<{
-    status: 'loading' | 'ready' | 'error'
-    data: HealthResponse | null
-    ollama: OllamaServiceStatus | null
-  }>({ status: 'loading', data: null, ollama: null })
 
   const endRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    const force = healthNonce > 0
-    Promise.all([
-      getHealth({ signal: controller.signal, forceRefresh: force }),
-      getSystemInfo(false, { signal: controller.signal, forceRefresh: force }),
-    ])
-      .then(([health, sys]) => {
-        if (!controller.signal.aborted) {
-          setApiHealth({
-            status: 'ready',
-            data: health,
-            ollama: sys.services?.ollama ?? null,
-          })
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setApiHealth({ status: 'error', data: null, ollama: null })
-      })
-    return () => {
-      controller.abort()
-    }
-  }, [healthNonce])
 
   useEffect(() => {
     if (messages.length === 0 && !isSending) return
@@ -89,11 +60,7 @@ export function AssistantPage() {
     setInputError(null)
     setApiError(null)
 
-    const nowTime = new Date().toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    })
+    const nowTime = formatIstTime(synchronizedNowMs, true)
 
     const userMsg: ChatMessage = {
       id: `user-${Date.now()}`,
@@ -113,11 +80,7 @@ export function AssistantPage() {
         id: `assistant-${Date.now()}`,
         role: 'assistant',
         content: replyText,
-        timestamp: new Date().toLocaleTimeString([], {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-        }),
+        timestamp: formatIstTime(Date.now(), true),
       }
       setMessages((prev) => [...prev, assistantMsg])
     } catch (err) {
@@ -168,45 +131,44 @@ export function AssistantPage() {
       <PageHeader
         eyebrow="Intelligence Engines"
         title="AI Bridge X Assistant"
-        description="Ask project, duration forecast, weather risk, and inspection questions powered locally via Ollama."
+        description="Ask project, duration forecast, weather risk, and inspection questions grounded in your workspace data."
         breadcrumbs={[{ label: 'AI Assistant' }]}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {apiHealth.status === 'ready' && apiHealth.data ? (
-              <Badge
-                variant={apiHealth.data.status === 'healthy' ? 'success' : 'warning'}
-                showDot
-              >
-                API {apiHealth.data.version}: {apiHealth.data.status}
-              </Badge>
-            ) : apiHealth.status === 'error' ? (
-              <Badge variant="critical" showDot>
-                SERVICE UNAVAILABLE
-              </Badge>
-            ) : (
-              <Badge variant="neutral">Checking API...</Badge>
-            )}
-            {apiHealth.status === 'ready' && apiHealth.ollama && (
-              <Badge
-                variant={apiHealth.ollama.status === 'healthy' ? 'info' : 'critical'}
-                showDot
-              >
-                {apiHealth.ollama.status === 'healthy'
-                  ? `LIVE API DATA (${apiHealth.ollama.model})`
-                  : 'SERVICE UNAVAILABLE (Ollama)'}
-              </Badge>
-            )}
+            <Badge
+              variant={
+                services.backend === 'Online'
+                  ? 'success'
+                  : services.backend === 'Offline'
+                    ? 'critical'
+                    : services.backend === 'Connecting'
+                      ? 'neutral'
+                      : 'warning'
+              }
+              showDot
+            >
+              Core: {services.backend}
+            </Badge>
+            <Badge
+              variant={
+                services.ollama === 'Online'
+                  ? 'info'
+                  : services.ollama === 'Degraded'
+                    ? 'warning'
+                    : 'critical'
+              }
+              showDot
+            >
+              Ollama: {services.ollama}
+            </Badge>
             <Button
               size="sm"
               variant="outline"
-              isLoading={apiHealth.status === 'loading'}
+              isLoading={isSyncing}
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-              onClick={() => {
-                setApiHealth((prev) => ({ ...prev, status: 'loading' }))
-                setHealthNonce((n) => n + 1)
-              }}
+              onClick={() => void syncNow({ probeWeather: false, bumpDataVersion: true })}
             >
-              Check Services
+              Sync Status
             </Button>
             <Button
               size="sm"
@@ -221,19 +183,16 @@ export function AssistantPage() {
         }
       />
 
-      {apiHealth.status === 'ready' && apiHealth.ollama && apiHealth.ollama.status !== 'healthy' && (
+      {services.ollama !== 'Online' && services.ollama !== 'Connecting' && (
         <ErrorState
           compact
           title="Local AI Assistant Temporarily Unavailable"
-          message="The local AI runtime is currently unavailable. Please start the local assistant service and retry."
+          message="The local Ollama runtime is currently unavailable. Other platform modules remain operational. Start Ollama locally and recheck."
           action={
             <Button
               size="sm"
               variant="outline"
-              onClick={() => {
-                setApiHealth((prev) => ({ ...prev, status: 'loading' }))
-                setHealthNonce((n) => n + 1)
-              }}
+              onClick={() => void syncNow({ probeWeather: false })}
             >
               Recheck Service
             </Button>
@@ -386,13 +345,12 @@ export function AssistantPage() {
             <CardContent className="space-y-2.5 text-xs leading-relaxed text-charcoal/85">
               <p>
                 <strong className="text-editorial-blue">Local Inference Privacy:</strong> All
-                assistant prompts stay strictly inside the local platform gateway using the{' '}
-                <code>qwen2.5:0.5b</code> model, with no external AI gateway exposure.
+                assistant prompts stay inside your local workspace environment without sending project
+                data to external cloud AI providers.
               </p>
               <p>
-                <strong className="text-editorial-blue">Zero Cloud AI:</strong> No OpenAI, Claude,
-                or Gemini APIs or keys are used, and model outputs are rendered strictly as escaped
-                plain text.
+                <strong className="text-editorial-blue">Safe Formatting:</strong> Responses are
+                rendered as plain text and grounded in verified workspace summaries.
               </p>
             </CardContent>
           </Card>
@@ -425,12 +383,11 @@ export function AssistantPage() {
               <div className="space-y-1.5">
                 <p>
                   <strong className="text-editorial-blue">Advisory Notice:</strong> AI responses are
-                  informational summaries generated by a compact local model (<code>qwen2.5:0.5b</code>)
-                  and are <strong>not</strong> certified engineering guidance.
+                  informational summaries grounded in workspace metrics and are{' '}
+                  <strong>not</strong> certified engineering guidance.
                 </p>
                 <p className="text-[11px] text-charcoal/75">
-                  Stateless backend: conversation history lives in the current browser session only
-                  until a chat-history database endpoint is added.
+                  Conversation history is stored for the current browser session.
                 </p>
               </div>
             </CardContent>

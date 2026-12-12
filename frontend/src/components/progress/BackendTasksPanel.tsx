@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, ChevronLeft, ChevronRight, Lock, RefreshCw, TrendingUp } from 'lucide-react'
 import { useAuth } from '../../context/useAuth'
+import { usePlatformSync } from '../../context/usePlatformSync'
 import { getBackendTasks, patchBackendTask, toUserErrorMessage } from '../../services/apiClient'
+import { formatIstDateTime } from '../../utils/dateTime'
 import type { BackendTaskRecord } from '../../types/api'
 import {
   Badge,
@@ -26,6 +28,7 @@ export interface BackendTasksPanelProps {
 
 export function BackendTasksPanel({ onTasksChanged }: BackendTasksPanelProps = {}) {
   const { user } = useAuth()
+  const { syncVersion, syncNow } = usePlatformSync()
   const [tasks, setTasks] = useState<BackendTaskRecord[]>([])
   const [scopedToAssigned, setScopedToAssigned] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -38,7 +41,7 @@ export function BackendTasksPanel({ onTasksChanged }: BackendTasksPanelProps = {
 
   useEffect(() => {
     const controller = new AbortController()
-    getBackendTasks(200, 0, { signal: controller.signal, forceRefresh: refreshNonce > 0 })
+    getBackendTasks(200, 0, { signal: controller.signal, forceRefresh: refreshNonce > 0 || syncVersion > 0 })
       .then((res) => {
         if (!controller.signal.aborted) {
           setTasks(res.tasks)
@@ -56,7 +59,7 @@ export function BackendTasksPanel({ onTasksChanged }: BackendTasksPanelProps = {
     return () => {
       controller.abort()
     }
-  }, [refreshNonce])
+  }, [refreshNonce, syncVersion])
 
   const reloadTasks = useCallback(() => {
     setLoading(true)
@@ -76,16 +79,17 @@ export function BackendTasksPanel({ onTasksChanged }: BackendTasksPanelProps = {
             nextPct >= 100 ? 'Completed' : task.status === 'Pending' ? 'In Progress' : task.status,
         })
         setStatusMsg(
-          `Saved ${res.task.task_code} progress (${res.task.actual_progress_pct}%) to workspace records.`,
+          `Saved ${res.task.task_code} progress (${res.task.actual_progress_pct}%) and preserved progress history.`,
         )
         reloadTasks()
+        void syncNow({ probeWeather: false, bumpDataVersion: true })
       } catch (err) {
         setErrorMsg(
           toUserErrorMessage(err, 'You do not have permission to update this task.'),
         )
       }
     },
-    [reloadTasks],
+    [reloadTasks, syncNow],
   )
 
   const totalPages = Math.max(1, Math.ceil(tasks.length / BACKEND_TASKS_PAGE_SIZE))
@@ -121,11 +125,16 @@ export function BackendTasksPanel({ onTasksChanged }: BackendTasksPanelProps = {
       },
       {
         key: 'progress',
-        header: 'Progress',
+        header: 'Progress & Updated (IST)',
         render: (r) => (
-          <span className="font-mono text-xs text-editorial-blue bx-tabular">
-            {r.actual_progress_pct}% / {r.planned_progress_pct}% plan
-          </span>
+          <div>
+            <span className="font-mono text-xs text-editorial-blue bx-tabular">
+              {r.actual_progress_pct}% / {r.planned_progress_pct}% plan
+            </span>
+            <span className="block font-mono text-[10px] text-charcoal/65">
+              Updated {formatIstDateTime(r.updated_at)}
+            </span>
+          </div>
         ),
       },
       {
@@ -186,7 +195,7 @@ export function BackendTasksPanel({ onTasksChanged }: BackendTasksPanelProps = {
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="info" showDot>
-            DATABASE DATA
+            Saved Records
           </Badge>
           <Button
             size="sm"

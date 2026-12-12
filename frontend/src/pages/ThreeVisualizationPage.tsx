@@ -52,6 +52,7 @@ import {
   LoadingIndicator,
   Select,
 } from '../components/ui'
+import { usePlatformSync } from '../context/usePlatformSync'
 import { useReducedMotion } from '../hooks/useReducedMotion'
 import { getBackendProjectDetail, getBackendProjects, toUserErrorMessage } from '../services/apiClient'
 import type { BackendTaskRecord, ManagedProjectRecord } from '../types/api'
@@ -64,6 +65,7 @@ const LazyInfrastructureCanvas = lazy(() =>
 )
 
 export function ThreeVisualizationPage() {
+  const { syncVersion } = usePlatformSync()
   const reducedMotion = useReducedMotion()
   const viewportShellRef = useRef<HTMLDivElement | null>(null)
 
@@ -125,7 +127,7 @@ export function ThreeVisualizationPage() {
       }
     })
 
-    getBackendProjects()
+    getBackendProjects({ forceRefresh: reloadNonce > 0 || syncVersion > 0 })
       .then((res) => {
         if (cancelled) return
         setProjectsState({ status: 'ready', projects: res.projects, error: null })
@@ -148,7 +150,7 @@ export function ThreeVisualizationPage() {
     return () => {
       cancelled = true
     }
-  }, [reloadNonce])
+  }, [reloadNonce, syncVersion])
 
   // Fetch tasks for the currently selected project
   useEffect(() => {

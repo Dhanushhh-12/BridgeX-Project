@@ -17,6 +17,7 @@ import {
   type TableColumn,
 } from '../components/ui'
 import { useAuth } from '../context/useAuth'
+import { usePlatformSync } from '../context/usePlatformSync'
 import {
   deleteManagedUser,
   getManagedUsers,
@@ -34,6 +35,7 @@ const ROLE_OPTIONS = [
 
 export function UserManagementPage() {
   const { user: currentUser, refreshProfile } = useAuth()
+  const { syncVersion } = usePlatformSync()
   const [users, setUsers] = useState<AuthUser[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -51,7 +53,7 @@ export function UserManagementPage() {
 
   useEffect(() => {
     const controller = new AbortController()
-    getManagedUsers({ signal: controller.signal, forceRefresh: refreshNonce > 0 })
+    getManagedUsers({ signal: controller.signal, forceRefresh: refreshNonce > 0 || syncVersion > 0 })
       .then((res) => {
         if (!controller.signal.aborted) {
           setUsers(res.users)
@@ -70,7 +72,7 @@ export function UserManagementPage() {
     return () => {
       controller.abort()
     }
-  }, [refreshNonce])
+  }, [refreshNonce, syncVersion])
 
   const reloadDirectory = useCallback(() => {
     setLoading(true)

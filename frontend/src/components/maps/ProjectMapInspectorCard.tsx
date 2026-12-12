@@ -171,7 +171,7 @@ export function ProjectMapInspectorCard({
               {project.status === 'At Risk' ? 'Attention Required' : project.status}
             </Badge>
             <Badge variant={project.id.startsWith('demo-') ? 'warning' : 'info'}>
-              {project.id.startsWith('demo-') ? 'DEMO DATA' : 'DATABASE DATA'}
+              {project.id.startsWith('demo-') ? 'Sample Site' : 'Active Site'}
             </Badge>
           </div>
 
@@ -193,26 +193,38 @@ export function ProjectMapInspectorCard({
           <div className="rounded-sm border border-border-neutral bg-ivory/40 p-2.5 space-y-1">
             <p className="inline-flex items-center gap-1.5 font-medium text-editorial-blue">
               <Calendar className="h-3.5 w-3.5 text-sage" aria-hidden="true" />
-              {project.startDate} &rarr; {project.expectedCompletion} (Demo Timeline)
+              {project.startDate} &rarr; {project.expectedCompletion}
             </p>
             <p className="text-charcoal/75">
-              Project Manager: {project.manager ?? 'Not assigned (No DB)'}
+              Project Manager: {project.manager ?? 'Unassigned'}
             </p>
           </div>
 
-          {/* Live FastAPI Weather for Coordinates */}
+          {/* Live Site Weather for Coordinates */}
           <div className="rounded-sm border border-border-neutral bg-surface p-3 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-semibold text-editorial-blue">
                 <CloudRain className="h-3.5 w-3.5 text-coral" aria-hidden="true" />
                 Live 7-Day Site Weather
               </span>
-              <Badge variant={weatherState.status === 'ready' ? 'info' : 'neutral'}>
-                LIVE API DATA
+              <Badge
+                variant={
+                  weatherState.status === 'ready'
+                    ? 'info'
+                    : weatherState.status === 'error'
+                      ? 'critical'
+                      : 'neutral'
+                }
+              >
+                {weatherState.status === 'ready'
+                  ? 'Available'
+                  : weatherState.status === 'error'
+                    ? 'Offline'
+                    : 'Checking...'}
               </Badge>
             </div>
             {weatherState.status === 'loading' && (
-              <LoadingIndicator inline size="sm" label="Fetching Open-Meteo..." />
+              <LoadingIndicator inline size="sm" label="Fetching site forecast..." />
             )}
             {weatherState.status === 'error' && (
               <ErrorState compact title="Weather Offline" message={weatherState.error ?? ''} />
@@ -226,19 +238,31 @@ export function ProjectMapInspectorCard({
             )}
           </div>
 
-          {/* Live FastAPI ML Duration Probe */}
+          {/* Live Schedule Duration Estimate */}
           <div className="rounded-sm border border-border-neutral bg-surface p-3 space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="inline-flex items-center gap-1.5 font-semibold text-editorial-blue">
                 <Clock className="h-3.5 w-3.5 text-editorial-blue" aria-hidden="true" />
-                Benchmark ML Duration
+                Benchmark Duration Forecast
               </span>
-              <Badge variant={mlState.status === 'ready' ? 'info' : 'neutral'}>
-                ML PREDICTION
+              <Badge
+                variant={
+                  mlState.status === 'ready'
+                    ? 'info'
+                    : mlState.status === 'error'
+                      ? 'critical'
+                      : 'neutral'
+                }
+              >
+                {mlState.status === 'ready'
+                  ? 'Available'
+                  : mlState.status === 'error'
+                    ? 'Offline'
+                    : 'Checking...'}
               </Badge>
             </div>
             {mlState.status === 'loading' && (
-              <LoadingIndicator inline size="sm" label="Running XGBoost..." />
+              <LoadingIndicator inline size="sm" label="Running duration forecast..." />
             )}
             {mlState.status === 'error' && (
               <ErrorState compact title="ML Offline" message={mlState.error ?? ''} />
